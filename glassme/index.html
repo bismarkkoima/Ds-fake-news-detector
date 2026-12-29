@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GlassME</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Play classic Nokia Java games with a touchscreen keypad.">
+<meta name="theme-color" content="#0b1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="ui-glass/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="ui-glass/icon-180.png">
+<link rel="stylesheet" href="ui-glass/tokens.css">
+<link rel="stylesheet" href="ui-glass/app.css">
+<link rel="stylesheet" href="keypad-input/keypad.css">
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><canvas id="ambient" width="12" height="20"></canvas></div>
+
+<main id="library">
+  <header class="lib-head">
+    <h1>GlassME</h1>
+    <label class="btn primary" for="file">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>Add games
+    </label>
+    <input id="file" class="sr" type="file" multiple accept=".jar,.jad,application/java-archive,text/vnd.sun.j2me.app-descriptor">
+    <button id="open-settings" class="btn icon" aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button>
+  </header>
+  <p id="lib-note" class="note" hidden></p>
+  <ul id="games" class="games"></ul>
+  <p class="lib-foot">Add .jar files you own. Games, saves, and settings stay on this device.</p>
+</main>
+
+<main id="player" hidden>
+  <div class="bezel glass">
+    <div class="bezel-bar">
+      <button id="menu" class="chip" aria-label="Game menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14M5 16h14"/></svg></button>
+      <span id="now" class="now"></span>
+      <button id="cursor-toggle" class="chip" aria-pressed="false" aria-label="Cursor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l10.5 8.2-5 .8-2.7 4.6z"/></svg></button>
+      <button id="grid-toggle" class="chip" aria-pressed="false" aria-label="Game Mode: hide number keys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8h7A5 5 0 0 1 20 13.2c0 4-2.9 4.6-4.4 2.3L15 14.600H9l-.6.9C6.9 17.8 4 17.2 4 13.200A5 5 0 0 1 8.5 8zM8 10.200v2.600M6.7 11.500h2.600M15.5 11.500h1"/></svg></button>
+    </div>
+    <div id="stage" class="stage">
+      <div id="screen-box" class="screen-box">
+        <canvas id="screen" width="240" height="320" aria-label="Game screen"></canvas>
+        <span id="cursor" class="cursor" hidden></span>
+      </div>
+      <div id="status" class="status" role="status" hidden></div>
+    </div>
+  </div>
+  <div id="keypad" class="keypad glass"></div>
+</main>
+
+<dialog id="drawer" class="sheet glass" aria-labelledby="drawer-title">
+  <div class="sheet-head"><h2 id="drawer-title">Settings</h2><button id="drawer-close" class="btn icon" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div id="game-actions">
+    <div class="row-btns"><button id="resume" class="btn primary">Resume</button><button id="restart" class="btn">Restart</button><button id="quit" class="btn">Library</button></div>
+    <section><div class="section-head"><h3>Saves</h3><button id="save-new" class="btn small">Save now</button></div><ul id="saves" class="saves"></ul></section>
+  </div>
+  <section id="settings"></section>
+</dialog>
+
+<dialog id="prompt" class="sheet glass" aria-labelledby="prompt-title">
+  <form method="dialog"><h2 id="prompt-title"></h2><p id="prompt-text"></p><input id="prompt-input" type="text" autocomplete="off" aria-labelledby="prompt-title"><div class="row-btns"><button class="btn" value="cancel" formnovalidate>Cancel</button><button id="prompt-ok" class="btn primary" value="ok">OK</button></div></form>
+</dialog>
+<div id="toast" class="toast glass" role="status" hidden></div>
+<script type="module" src="ui-glass/app.js"></script>
+</body>
+</html>

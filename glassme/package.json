@@ -1,0 +1,16 @@
+{
+  "name": "glassme",
+  "author": "bismarkkoima (https://github.com/bismarkkoima)",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Liquid glass J2ME / Nokia Java game player for the web",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test tests/unit/*.test.js",
+    "test:e2e": "node tests/e2e.cjs",
+    "build:runtime": "bash emulator-core/build-runtime.sh",
+    "build:demos": "bash demo-midlets/build.sh",
+    "build:fixtures": "bash tests/build-fixtures.sh"
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "GlassME", "short_name": "GlassME", "description": "Play classic Nokia Java games with a touchscreen keypad.",
+  "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#0b1220", "theme_color": "#0b1220",
+  "icons": [
+    { "src": "ui-glass/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ui-glass/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

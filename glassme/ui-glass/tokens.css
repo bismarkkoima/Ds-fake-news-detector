@@ -1,0 +1,49 @@
+/* GlassME design tokens. Values marked (spec) come from the design brief. */
+:root {
+  color-scheme: dark;
+  --accent: #0b5ed7; /* (spec) Nokia steel blue */
+  --accent-text: #8fbcff;
+  --call: #16a34a; /* (spec) */
+  --end: #dc2626; /* (spec) */
+  --ground: #0b1220; --ground-2: #16223a;
+  --ink: #f3f8ff; --ink-2: #a9b8d0;
+  --glass: rgba(255, 255, 255, .14); /* (spec) */
+  --glass-key: rgba(255, 255, 255, .1); --glass-key-on: rgba(143, 188, 255, .34);
+  --blur: blur(24px) saturate(1.5); /* (spec) 20-28px */
+  --hi: rgba(255, 255, 255, .62); --mid: rgba(255, 255, 255, .13); --lo: rgba(0, 0, 0, .42);
+  --shadow: 0 14px 40px rgba(2, 6, 16, .45);
+  --sheet: rgba(24, 34, 55, .82);
+  /* Moulded key caps: lit from the top left, with a visible side wall */
+  --cap: linear-gradient(168deg, rgba(150, 172, 212, .92), rgba(86, 105, 143, .92) 38%, rgba(48, 62, 94, .94) 78%, rgba(62, 78, 114, .94));
+  --cap-on: linear-gradient(168deg, rgba(44, 66, 110, .96), rgba(52, 92, 160, .96) 60%, rgba(88, 140, 222, .96));
+  --wall: #18223a; --wall-2: #0c1322; --well: rgba(3, 7, 16, .62); --gloss: rgba(255, 255, 255, .42);
+  --ring: conic-gradient(from 315deg, #b9c6df, #5d6d90 14%, #2d3a58 30%, #1d2740 48%, #35425f 64%, #64759a 80%, #b9c6df);
+  --press: .94; /* (spec) */
+  --spring: cubic-bezier(.3, 1.7, .5, 1);
+  --r: 22px;
+  --font: "SF Pro Rounded", ui-rounded, "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-look=light] {
+  color-scheme: light;
+  --accent-text: #0a4cae;
+  --ground: #cfdbea; --ground-2: #a9bdd8;
+  --ink: #0d1a2f; --ink-2: #43536d;
+  --glass: rgba(255, 255, 255, .55); /* (spec) */
+  --glass-key: rgba(255, 255, 255, .5); --glass-key-on: rgba(11, 94, 215, .26);
+  --cap: linear-gradient(168deg, #fff, #eef3fa 38%, #cfd9e8 80%, #dde5f0);
+  --cap-on: linear-gradient(168deg, #9dbbe6, #b9d2f5 60%, #dbe9fd);
+  --wall: #93a3bd; --wall-2: #6d7f9c; --well: rgba(38, 58, 94, .4); --gloss: rgba(255, 255, 255, .95);
+  --ring: conic-gradient(from 315deg, #fff, #dbe3ee 14%, #a9b7cc 30%, #8d9db6 48%, #b5c1d3 64%, #e2e9f2 80%, #fff);
+  --hi: rgba(255, 255, 255, 1); --mid: rgba(255, 255, 255, .55); --lo: rgba(28, 50, 86, .3);
+  --shadow: 0 14px 36px rgba(30, 52, 90, .22);
+  --sheet: rgba(236, 243, 252, .88);
+}
+
+/* Glass surface with a 1px specular border: bright top-left, shaded bottom-right. */
+.glass { position: relative; background: var(--glass); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); box-shadow: var(--shadow), inset 0 1px 14px rgba(255, 255, 255, .06); }
+.glass::before, .screen-box::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none;
+  background: linear-gradient(135deg, var(--hi), var(--mid) 32%, var(--mid) 62%, var(--lo));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}

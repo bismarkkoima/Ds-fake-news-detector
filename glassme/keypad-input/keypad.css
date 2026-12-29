@@ -1,0 +1,74 @@
+.keypad { --h: clamp(35px, 4.9dvh, 56px); display: grid; grid-template: "lsk navi rsk" 1fr "call navi end" 1fr "t9 t9 t9" auto / 1fr auto 1fr; gap: 9px 10px; padding: 9px 11px 13px; opacity: var(--deck, 1); touch-action: none; }
+.key, .navi, .ok { position: relative; border: 0; color: inherit; cursor: pointer; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+
+/* A moulded cap: domed top, dark side wall beneath it, sitting in a recessed well. */
+.key {
+  --d: 4px; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; border-radius: 13px; background: var(--cap);
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, .5);
+  box-shadow: inset 0 1.5px 1px var(--gloss), inset 1px 0 1px rgba(255, 255, 255, .16), inset 0 -3px 5px rgba(4, 10, 26, .34),
+    0 1px 0 var(--wall), 0 2px 0 var(--wall), 0 3px 0 var(--wall), 0 var(--d) 0 var(--wall-2), 0 calc(var(--d) + 1px) 0 2px var(--well), 0 calc(var(--d) + 6px) 9px rgba(0, 0, 0, .4);
+  transition: transform .3s var(--spring), box-shadow .12s;
+}
+.key::after { content: ""; position: absolute; inset: 2px 5px 50%; border-radius: 10px 10px 50% 50% / 9px 9px 12px 12px; background: linear-gradient(180deg, var(--gloss), transparent); opacity: .42; pointer-events: none; }
+/* Press: the cap travels down onto its base, scales to 0.94, and lights from inside. */
+.key.on {
+  background: var(--cap-on); transform: translateY(var(--d)) scale(var(--press)); transition-duration: .035s;
+  box-shadow: inset 0 3px 7px rgba(2, 8, 24, .5), inset 0 0 16px rgba(143, 188, 255, .7), 0 0 0 2px var(--well), 0 1px 0 var(--wall-2);
+}
+:root[data-look=light] .key, :root[data-look=light] .ok { text-shadow: 0 1px 0 #fff; }
+.key b, .key small, .key i, .key svg { position: relative; z-index: 1; }
+.lsk { grid-area: lsk; } .rsk { grid-area: rsk; } .call { grid-area: call; } .end { grid-area: end; }
+/* Side keys curve around the pad like a Series 40 handset. */
+.lsk { border-radius: 22px 13px 30px 13px; } .rsk { border-radius: 13px 22px 13px 30px; }
+.call { border-radius: 13px 30px 13px 18px; } .end { border-radius: 30px 13px 18px 13px; }
+.soft i { width: 34px; height: 5px; border-radius: 3px; background: currentColor; box-shadow: 0 -1px 1px rgba(0, 0, 0, .45); }
+.call svg, .end svg { width: 29px; height: 29px; stroke: none; filter: drop-shadow(0 -1px .5px rgba(0, 0, 0, .55)) drop-shadow(0 1px 0 rgba(255, 255, 255, .28)); }
+.call svg { fill: var(--call); fill: color-mix(in srgb, var(--call) 84%, #fff); } .end svg { fill: var(--end); fill: color-mix(in srgb, var(--end) 88%, #fff); transform: rotate(135deg); }
+.end svg { filter: drop-shadow(0 0 1px rgba(0, 0, 0, .6)); }
+:root[data-look=light] .call svg { fill: var(--call); } :root[data-look=light] .end svg { fill: var(--end); }
+
+/* Navigation pad: a bevelled metal rim around a dished rocker, with a raised OK dome. It tilts toward the pressed side. */
+.navi { grid-area: navi; width: calc(var(--h) * 2.85); aspect-ratio: 1; border-radius: 50%; background: var(--ring); box-shadow: 0 3px 0 var(--wall), 0 5px 0 var(--wall-2), 0 6px 0 2px var(--well), 0 13px 18px rgba(0, 0, 0, .45); transition: transform .3s var(--spring); }
+.navi::before { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: radial-gradient(circle at 50% 50%, rgba(3, 8, 20, .42) 0 41%, transparent 60%), var(--cap); box-shadow: inset 0 2px 2px var(--gloss), inset 0 -5px 9px rgba(4, 10, 26, .45), 0 0 0 1px rgba(3, 8, 20, .5); }
+:root[data-look=light] .navi::before { background: radial-gradient(circle, rgba(40, 62, 100, .3) 0 41%, transparent 58%), var(--cap); }
+.navi.d1 { transform: perspective(420px) rotateX(9deg); } .navi.d2 { transform: perspective(420px) rotateX(-9deg); }
+.navi.d3 { transform: perspective(420px) rotateY(-9deg); } .navi.d4 { transform: perspective(420px) rotateY(9deg); }
+.chev { position: absolute; width: 22px; height: 22px; stroke-width: 3; pointer-events: none; z-index: 1; filter: drop-shadow(0 -1px .5px rgba(0, 0, 0, .55)); }
+:root[data-look=light] .chev { filter: drop-shadow(0 1px 0 #fff); }
+.chev.up { left: calc(50% - 11px); top: 7%; } .chev.down { left: calc(50% - 11px); bottom: 7%; transform: rotate(180deg); }
+.chev.left { top: calc(50% - 11px); left: 7%; transform: rotate(-90deg); } .chev.right { top: calc(50% - 11px); right: 7%; transform: rotate(90deg); }
+.d1 .up, .d2 .down, .d3 .left, .d4 .right { stroke: var(--accent-text); filter: drop-shadow(0 0 5px var(--accent-text)); }
+.ok {
+  position: absolute; inset: 29%; border-radius: 50%; padding: 0; display: grid; place-items: center; font-weight: 750; font-size: 17px; z-index: 2; text-shadow: 0 -1px 1px rgba(0, 0, 0, .5);
+  background: radial-gradient(circle at 36% 24%, var(--gloss), transparent 46%), var(--cap);
+  box-shadow: inset 0 2px 1px var(--gloss), inset 0 -4px 7px rgba(4, 10, 26, .4), 0 2px 0 var(--wall), 0 3px 0 var(--wall-2), 0 0 0 3px var(--well), 0 6px 9px rgba(0, 0, 0, .45);
+  transition: transform .3s var(--spring), box-shadow .12s;
+}
+.ok.on { background: var(--cap-on); transform: translateY(3px) scale(var(--press)); transition-duration: .035s; box-shadow: inset 0 3px 7px rgba(2, 8, 24, .5), inset 0 0 16px rgba(143, 188, 255, .75), 0 0 0 3px var(--well); }
+.glow { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; opacity: 0; transition: opacity .25s; z-index: 1; clip-path: circle(50%); }
+.glow::after { content: ""; position: absolute; inset: 0; transform: translate(var(--gx, 0), var(--gy, 0)); background: radial-gradient(circle, rgba(143, 188, 255, .75), rgba(143, 188, 255, .18) 28%, transparent 45%); }
+.glow.on { opacity: 1; transition-duration: .035s; }
+.cursor-mode .ok { background: radial-gradient(circle at 36% 24%, rgba(255, 255, 255, .55), transparent 46%), var(--accent); color: #fff; text-shadow: none; }
+
+.t9 { grid-area: t9; display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px 10px; }
+.num { height: var(--h); gap: 9px; padding: 0 4px; }
+.num b { font-size: 24px; font-weight: 650; line-height: 1; width: 18px; text-align: right; }
+.num small { font-size: 13px; font-weight: 650; width: 46px; text-align: left; line-height: 1; opacity: .88; }
+
+/* Game Mode: no number grid, a larger pad, and more room for the screen. */
+.game-mode .t9 { display: none; }
+.game-mode .keypad { --h: clamp(42px, 6.2dvh, 62px); }
+
+@media (orientation: landscape) and (max-height: 620px) {
+  .keypad { display: contents; }
+  .keypad::before { display: none; }
+  .navi { grid-column: 1; grid-row: 1; width: min(46dvh, 100%); place-self: center; opacity: var(--deck, 1); }
+  .t9 { grid-column: 3; grid-row: 1; align-self: center; opacity: var(--deck, 1); gap: 6px; }
+  .num { height: 13dvh; flex-direction: column; gap: 2px; }
+  .num b, .num small { width: auto; text-align: center; }
+  .num b { font-size: 21px; }
+  .soft, .call, .end { width: 72px; height: 48px; opacity: var(--deck, 1); }
+  .lsk { grid-column: 1; grid-row: 1; place-self: start; } .rsk { grid-column: 3; grid-row: 1; place-self: start end; }
+  .call { grid-column: 1; grid-row: 1; place-self: end start; } .end { grid-column: 3; grid-row: 1; place-self: end; }
+}
