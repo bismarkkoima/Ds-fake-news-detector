@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">Liquid Glass EQ</string>
+    <string name="channel">Equalizer running</string>
+    <string name="eq_on">Equalizer on: %1$s</string>
+    <string name="eq_off">Equalizer off</string>
+    <string name="eq_detail">Keeps working after you close the app</string>
+    <string name="turn_off">Turn EQ off</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="next">Next</string>
+    <string name="previous">Previous</string>
+    <color name="ink">#07090F</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+    </style>
+</resources>
