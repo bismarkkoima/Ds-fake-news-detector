@@ -53,7 +53,7 @@ data class Payment(
     val method: String,
     val note: String = "",
 ) {
-    val number get() = "RR-%04d".format(Locale.ENGLISH, id)
+    val number get() = "IL-%04d".format(Locale.ENGLISH, id)
     val paid: LocalDateTime get() = LocalDateTime.parse(paidAt)
     val start: LocalDate get() = LocalDate.parse(periodStart)
     val end: LocalDate get() = LocalDate.parse(periodEnd)

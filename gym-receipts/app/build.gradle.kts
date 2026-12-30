@@ -17,11 +17,12 @@ android {
     namespace = "com.repreceipt.app"
     compileSdk = 36
     defaultConfig {
+        // Permanent: phones treat a different ID as a different app, and saved records would not carry over.
         applicationId = "com.repreceipt.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {

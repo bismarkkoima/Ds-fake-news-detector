@@ -1,4 +1,4 @@
-# RepReceipt
+# IronLedger
 
 An Android app for gym instructors: record what each client paid and for which period, then send the
 receipt on WhatsApp, save it as a PDF, print it, or share it as a picture.
