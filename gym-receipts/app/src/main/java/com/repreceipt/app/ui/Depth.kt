@@ -184,7 +184,7 @@ private fun DrawScope.plinth(base: Float, dx: Float, dy: Float, front: Float) {
 
 private fun DrawScope.tower(x: Float, base: Float, w: Float, h: Float, dx: Float, dy: Float, on: Boolean) {
     val top = base - h
-    val tone = if (on) PlateRed else Color(0xFFB9C7D1)
+    val tone = if (on) Teal else Color(0xFFB9C7D1)
     val dense = if (on) 1f else .55f
     val line = 1.dp.toPx()
     // Shadow falling across the plinth
@@ -205,7 +205,7 @@ private fun DrawScope.tower(x: Float, base: Float, w: Float, h: Float, dx: Float
         Brush.verticalGradient(listOf(Color.White.copy(alpha = .34f), Color.Transparent), top, base),
     )
     val lid = quad(Offset(x, top), Offset(x + dx, top - dy), Offset(x + w + dx, top - dy), Offset(x + w, top))
-    drawPath(lid, if (on) Color(0xFFFF9C82) else Color(0xCCDDE6EC))
+    drawPath(lid, if (on) Color(0xFF8FF2E6) else Color(0xCCDDE6EC))
     drawPath(lid, Color.White.copy(alpha = .8f), style = Stroke(line))
     drawLine(Color.White.copy(alpha = .5f), Offset(x + w, top), Offset(x + w, base), line)
 }

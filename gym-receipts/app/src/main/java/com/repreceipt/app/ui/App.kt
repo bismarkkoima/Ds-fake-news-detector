@@ -148,7 +148,7 @@ private fun BottomBar(route: String, backdrop: Backdrop, modifier: Modifier, onT
         }
     }
     Box(
-        Modifier.size(68.dp).glass(34.dp, tint = PlateRed.copy(alpha = .86f), side = RedSide, blur = 6.dp, bevel = 22.dp, depth = 8.dp, backdrop = backdrop)
+        Modifier.size(68.dp).glass(34.dp, tint = Teal.copy(alpha = .86f), side = TealSide, blur = 6.dp, bevel = 22.dp, depth = 8.dp, backdrop = backdrop)
             .clickable(onClickLabel = "Record payment", role = Role.Button, onClick = onAdd),
         contentAlignment = Alignment.Center,
     ) { Icon(Icons.Add, "Record payment", Modifier.size(30.dp), tint = Ink) }

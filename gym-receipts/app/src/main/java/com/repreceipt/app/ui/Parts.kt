@@ -71,18 +71,18 @@ private fun pressScale(source: MutableInteractionSource): Float {
     return scale
 }
 
-val RedSide = listOf(Color(0xFFC23A1C), Color(0xFF8A2510), Color(0xFFB23418))
+val TealSide = listOf(Color(0xFF128577), Color(0xFF0A544B), Color(0xFF107A6D))
 
 @Composable
 fun MainButton(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val travel by animateFloatAsState(if (pressed || !enabled) 1f else 0f, spring(dampingRatio = .6f, stiffness = 900f), label = "travel")
-    val face = if (enabled) Brush.verticalGradient(listOf(Color(0xFFFF7A5A), PlateRed)) else SolidColor(Color(0xFF39424A))
+    val face = if (enabled) Brush.verticalGradient(listOf(Color(0xFF4FE3D2), Teal)) else SolidColor(Color(0xFF39424A))
     // The face sinks into its housing when pressed.
     Box(
         modifier.clickable(source, null, enabled, role = Role.Button, onClick = onClick)
-            .slab(8.dp, 20.dp, if (enabled) RedSide else RowSide).background(Color(0xFF16100E), RoundedCornerShape(20.dp)),
+            .slab(8.dp, 20.dp, if (enabled) TealSide else RowSide).background(Color(0xFF07110F), RoundedCornerShape(20.dp)),
     ) {
         Row(
             Modifier.fillMaxWidth().graphicsLayer { translationY = travel * 6.dp.toPx() }.heightIn(min = 56.dp)

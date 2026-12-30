@@ -18,10 +18,10 @@ import java.io.File
 /** Draws a receipt on an A5 page (in points). The preview, the PDF and the picture all come from here. */
 class ReceiptPainter(private val context: Context) {
     private fun font(id: Int) = ResourcesCompat.getFont(context, id) ?: Typeface.DEFAULT
-    private val heavy = font(R.font.archivo_display)
-    private val label = font(R.font.archivo_label)
-    private val body = font(R.font.archivo_medium)
-    private val bold = font(R.font.archivo_semibold)
+    private val heavy = font(R.font.sora_display)
+    private val label = font(R.font.sora_label)
+    private val body = font(R.font.sora_medium)
+    private val bold = font(R.font.sora_semibold)
 
     private fun paint(face: Typeface, size: Float, color: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = face
@@ -58,7 +58,7 @@ class ReceiptPainter(private val context: Context) {
             slash.moveTo(x + 34f, 0f); slash.lineTo(x + 34f + w, 0f)
             slash.lineTo(x + w - 14f, HEAD); slash.lineTo(x - 14f, HEAD); slash.close()
         }
-        c.save(); c.clipRect(0f, 0f, W, HEAD); c.drawPath(slash, fill(PLATE)); c.restore()
+        c.save(); c.clipRect(0f, 0f, W, HEAD); c.drawPath(slash, fill(ACCENT)); c.restore()
         val gym = b.gym.ifBlank { "My Gym" }
         val gymPaint = paint(heavy, 27f, Color.WHITE).shrinkTo(gym, 270f, 18f)
         val used = c.block(gym, gymPaint, M, 24f, 275f, 2)
@@ -67,7 +67,7 @@ class ReceiptPainter(private val context: Context) {
 
         // Number and amount
         var y = HEAD + 20f
-        val small = paint(label, 10.5f, GREY)
+        val small = paint(label, 9.5f, GREY)
         c.drawText("Payment receipt", M, y + 10f, paint(label, 13f, INK))
         val no = "No. ${p.number}"
         val noPaint = paint(label, 13f, INK)
@@ -83,7 +83,7 @@ class ReceiptPainter(private val context: Context) {
         val col = (W - 2 * M - 16f) / 2
         fun cell(name: String, value: String, x: Float, w: Float, lines: Int): Float {
             c.drawText(name, x, y + 10f, small)
-            return 16f + c.block(value, paint(bold, 13.5f, INK), x, y + 15f, w, lines)
+            return 16f + c.block(value, paint(bold, 12.5f, INK), x, y + 15f, w, lines)
         }
         fun rule() { c.drawRect(M, y, W - M, y + 0.7f, fill(0xFFD9DCDF.toInt())); y += 11f }
 
@@ -107,8 +107,8 @@ class ReceiptPainter(private val context: Context) {
         c.drawRect(M, foot, M + 150f, foot + 0.7f, fill(INK))
         c.drawText("Received by", M, foot + 13f, small)
         c.block(b.instructor.ifBlank { gym }, paint(bold, 12f, INK), M, foot + 17f, 150f, 1)
-        c.block(b.footer, paint(body, 11f, GREY), M + 166f, foot - 2f, W - 2 * M - 166f, 3, Layout.Alignment.ALIGN_OPPOSITE)
-        c.drawRect(0f, H - 8f, W, H, fill(PLATE))
+        c.block(b.footer, paint(body, 10f, GREY), M + 166f, foot - 2f, W - 2 * M - 166f, 3, Layout.Alignment.ALIGN_OPPOSITE)
+        c.drawRect(0f, H - 8f, W, H, fill(ACCENT))
     }
 
     private fun stamp(c: Canvas, cx: Float, cy: Float) {
@@ -150,7 +150,7 @@ class ReceiptPainter(private val context: Context) {
         private const val M = 30f
         private const val HEAD = 112f
         private val INK = 0xFF0C0F12.toInt()
-        private val PLATE = 0xFFFF5A36.toInt()
+        private val ACCENT = 0xFF1FC9B6.toInt()
         private val GREEN = 0xFF14804A.toInt()
         private val GREY = 0xFF626A72.toInt()
     }

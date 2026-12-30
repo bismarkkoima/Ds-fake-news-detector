@@ -17,23 +17,24 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.repreceipt.app.R
 
-// Colours come from competition weight plates and lifting chalk.
+// Teal marks what you can act on. Plate colours only ever mean a client's payment status.
 val Ink = Color(0xFF0C0F12)
 val Chalk = Color(0xFFF4F1EC)
 val Dust = Color(0xFFC3C8CD)
+val Teal = Color(0xFF1FC9B6)
 val PlateRed = Color(0xFFFF5A36)
 val PlateGreen = Color(0xFF5BD68C)
 val PlateYellow = Color(0xFFFFC73B)
 
-// One family, two widths: expanded for headlines and figures, normal for everything you read.
-val Display = FontFamily(Font(R.font.archivo_display, FontWeight.ExtraBold))
+// Sora throughout: bold for headlines and figures, lighter weights for reading.
+val Display = FontFamily(Font(R.font.sora_display, FontWeight.Bold))
 val Body = FontFamily(
-    Font(R.font.archivo_regular), Font(R.font.archivo_medium, FontWeight.Medium),
-    Font(R.font.archivo_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_regular), Font(R.font.sora_medium, FontWeight.Medium),
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
 )
 
 private fun heavy(size: Int) =
-    TextStyle(fontFamily = Display, fontWeight = FontWeight.ExtraBold, fontSize = size.sp, lineHeight = (size * 1.1).sp, letterSpacing = (-0.025).em)
+    TextStyle(fontFamily = Display, fontWeight = FontWeight.Bold, fontSize = size.sp, lineHeight = (size * 1.1).sp, letterSpacing = (-0.025).em)
 
 private fun text(size: Int, weight: FontWeight = FontWeight.Normal) =
     TextStyle(fontFamily = Body, fontWeight = weight, fontSize = size.sp, lineHeight = (size * 1.38).sp)
@@ -41,9 +42,9 @@ private fun text(size: Int, weight: FontWeight = FontWeight.Normal) =
 @Composable
 fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = darkColorScheme(
-        primary = PlateRed, onPrimary = Ink, secondary = PlateYellow, onSecondary = Ink,
-        secondaryContainer = PlateRed, onSecondaryContainer = Ink, tertiaryContainer = PlateRed, onTertiaryContainer = Ink,
-        primaryContainer = PlateRed, onPrimaryContainer = Ink,
+        primary = Teal, onPrimary = Ink, secondary = PlateYellow, onSecondary = Ink,
+        secondaryContainer = Teal, onSecondaryContainer = Ink, tertiaryContainer = Teal, onTertiaryContainer = Ink,
+        primaryContainer = Teal, onPrimaryContainer = Ink,
         background = Ink, onBackground = Chalk, surface = Color(0xFF171B20), onSurface = Chalk,
         surfaceVariant = Color(0xFF262C33), onSurfaceVariant = Dust,
         surfaceContainer = Color(0xFF1B2026), surfaceContainerHigh = Color(0xFF1F252B), surfaceContainerHighest = Color(0xFF2A3138),
@@ -52,9 +53,9 @@ fun AppTheme(content: @Composable () -> Unit) = MaterialTheme(
     typography = Typography(
         displayLarge = heavy(44), displayMedium = heavy(36), displaySmall = heavy(29),
         headlineLarge = heavy(26), headlineMedium = heavy(22), headlineSmall = heavy(19),
-        titleLarge = heavy(20), titleMedium = text(17, FontWeight.SemiBold), titleSmall = text(15, FontWeight.SemiBold),
-        bodyLarge = text(16), bodyMedium = text(15), bodySmall = text(13),
-        labelLarge = text(15, FontWeight.SemiBold), labelMedium = text(13, FontWeight.Medium), labelSmall = text(12, FontWeight.Medium),
+        titleLarge = heavy(20), titleMedium = text(16, FontWeight.SemiBold), titleSmall = text(14, FontWeight.SemiBold),
+        bodyLarge = text(15), bodyMedium = text(14), bodySmall = text(12),
+        labelLarge = text(14, FontWeight.SemiBold), labelMedium = text(13, FontWeight.Medium), labelSmall = text(12, FontWeight.Medium),
     ),
     content = content,
 )

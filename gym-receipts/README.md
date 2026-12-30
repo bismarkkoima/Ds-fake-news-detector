@@ -17,4 +17,4 @@ Needs JDK 17+ and the Android SDK (API 36).
 Release signing reads `keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`),
 which is not in git. Every update must be signed with the same key or phones will refuse to install it.
 
-Photo sources are in `PHOTO-CREDITS.md`. The Archivo typeface is under the licence in `FONT-LICENSE.txt`.
+Photo sources are in `PHOTO-CREDITS.md`. The Sora typeface is under the licence in `FONT-LICENSE.txt`.

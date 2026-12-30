@@ -30,7 +30,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.YearMonth
 
-private val PaperSide = listOf(Color(0xFFB8421F), Color(0xFF7E2A12), Color(0xFFA83A1B))
+private val PaperSide = listOf(Color(0xFF128577), Color(0xFF0A544B), Color(0xFF107A6D))
 
 /** Room for the floating bar at the bottom of the tab screens. */
 private val BAR_SPACE = 120.dp
