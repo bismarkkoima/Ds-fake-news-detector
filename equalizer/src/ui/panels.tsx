@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { MAX_DB, type Preset } from '../audio/presets'
 import { ROOMS } from '../audio/engine'
-import { micAvailable, useAudioEngine } from '../audio/useAudioEngine'
-import { native, type Scope } from '../native'
+import { audio, micAvailable, useAudioEngine } from '../audio/useAudioEngine'
+import { METHODS, native } from '../native'
 import { allPresets, applyPreset, settings, useSettings } from '../store'
 import { db } from './DeckView'
 import { Icon, type IconName } from './Icon'
@@ -30,31 +30,84 @@ function Row(p: {
 
 const pct = (v: number) => (v ? `${v}%` : 'Off')
 
+type Step = 'idle' | 'playing' | 'ask' | 'fail'
+
+/** Finds, by ear, which of Android's methods this phone lets through. Only shown in the Android app. */
+export function OtherApps({ nudge = false }: { nudge?: boolean }) {
+  const [done, setDone] = useState(() => native?.confirmed() ?? true)
+  const [step, setStep] = useState<Step>('idle')
+  const [method, setMethod] = useState(0)
+  const [note, setNote] = useState('')
+  const [hide] = useState(nudge && done)
+  useEffect(() => {
+    if (step !== 'playing') return
+    const t = setTimeout(() => {
+      setNote(native!.status())
+      setStep('ask')
+    }, 5600)
+    return () => clearTimeout(t)
+  }, [step, method])
+  // The card appears on two tabs: keep both telling the same story.
+  useEffect(() => {
+    const sync = () => setDone(native?.confirmed() ?? true)
+    addEventListener('eq-confirm', sync)
+    return () => removeEventListener('eq-confirm', sync)
+  }, [])
+  if (!native || hide) return null
+
+  const run = (m: number) => {
+    if (audio.get().playing) audio.toggle()
+    settings.set({ on: true })
+    setMethod(m)
+    setNote('')
+    setStep('playing')
+    // Let the pause and the switch-on reach the service first.
+    setTimeout(() => native!.test(m), 300)
+  }
+  const confirm = (heard: boolean) => {
+    native!.confirm(heard)
+    dispatchEvent(new Event('eq-confirm'))
+  }
+  const finish = () => {
+    confirm(true)
+    setStep('idle')
+  }
+  const next = () => (method + 1 < METHODS ? run(method + 1) : (confirm(false), setNote(native!.status()), setStep('fail')))
+  return (
+    <div className={`scope ${nudge ? 'card' : ''}`} aria-live="polite">
+      <Icon name="apps" fill />
+      <div>
+        <b>{done ? 'Working on your other apps' : 'Use it with your music app'}</b>
+        {step === 'idle' && <p>{done
+          ? 'Everything you set here also shapes your music app.'
+          : 'Play a song in Audiomack or any player, come back here, then start the test.'}</p>}
+        {step === 'playing' && <p>Test {method + 1} of {METHODS}. Listen: does the music dip three times?</p>}
+        {step === 'ask' && <p>{note || 'Did the music dip and come back three times?'}</p>}
+        {step === 'fail' && <p>None of the methods got through. {note} If your player has its own Equalizer button, tap it and choose Liquid Glass EQ.</p>}
+      </div>
+      <div className="acts">
+        {(step === 'idle' || step === 'fail') && (
+          <button className="chip on" onClick={() => run(0)}><Icon name="headphones" size={20} />{done || step === 'fail' ? 'Test again' : 'Start the test'}</button>
+        )}
+        {step === 'ask' && (
+          <>
+            <button className="chip on" onClick={finish}><Icon name="check" size={20} />Yes, I heard it</button>
+            <button className="chip" onClick={next}><Icon name="skip_next" size={20} />No change</button>
+            <button className="chip" onClick={() => run(method)}><Icon name="restart_alt" size={20} />Repeat</button>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function Enhance() {
   const s = useSettings()
   const set = settings.set
-  const [scope, setScope] = useState<Scope>(() => native?.scope() ?? 'all')
   return (
     <section className="card enhance" aria-labelledby="enh">
       <h2 id="enh">Enhance</h2>
-      {native && (
-        <div className="scope">
-          <Icon name="apps" fill />
-          <div>
-            <b>Works on other apps</b>
-            <p>{native.status() || (scope === 'all'
-              ? 'Shapes everything your phone plays. If you hear no change, try Music players.'
-              : 'Shapes players that announce themselves, such as Spotify. Restart the song after switching.')}</p>
-          </div>
-          <div className="seg" role="group" aria-label="Which apps to change">
-            {(['all', 'players'] as const).map((v) => (
-              <button key={v} aria-pressed={scope === v} onClick={() => (native!.setScope(v), setScope(v))}>
-                {v === 'all' ? 'All sound' : 'Music players'}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+      <OtherApps />
       <div className="rows">
         <Row id="loudness" icon="compress" label="Loudness" value={s.loudness} text={pct(s.loudness)} onChange={(loudness) => set({ loudness })} />
         <Row id="clarity" icon="voice_selection" label="Vocal clarity" value={s.clarity} text={pct(s.clarity)} onChange={(clarity) => set({ clarity })} />

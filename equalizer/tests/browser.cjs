@@ -125,8 +125,9 @@ async function ui(page) {
 async function bridge(page) {
   await page.addInitScript(() => {
     window.calls = []
+    let heard = false
     const log = (n) => (...a) => void window.calls.push([n, ...a])
-    window.NativeEq = { apply: log('apply'), playing: log('playing'), setScope: log('scope'), scope: () => 'all', status: () => '', isOn: () => false }
+    window.NativeEq = { apply: log('apply'), playing: log('playing'), test: log('test'), method: () => 0, confirm: (v) => { heard = v; window.calls.push(['confirm', v]) }, confirmed: () => heard, status: () => '', isOn: () => false }
   })
   await page.goto(`http://localhost:${PORT + 1}/`)
   await page.waitForTimeout(1500)
@@ -142,8 +143,15 @@ async function bridge(page) {
   await page.evaluate(() => nativeCommand('pause'))
   await page.waitForFunction(() => window.calls.filter((c) => c[0] === 'playing').pop()[1] === false)
   ok('notification pause works', true)
-  await page.click('nav >> text=Enhance')
-  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT })
+  await page.click('button:visible:has-text("Start the test")')
+  await page.waitForSelector('button:visible:has-text("No change")')
+  ok('the test starts with method 1', (await last('test'))[1] === 0)
+  if (process.env.SHOT) await page.locator('.scope.card').screenshot({ path: process.env.SHOT })
+  await page.click('button:visible:has-text("No change")')
+  await page.waitForSelector('button:visible:has-text("Yes, I heard it")')
+  ok('no change moves on to method 2', (await last('test'))[1] === 1)
+  await page.click('button:visible:has-text("Yes, I heard it")')
+  ok('and hearing it is remembered', (await last('confirm'))[1] === true && (await page.isVisible('.scope.card:has-text("Working on your other apps")')))
 }
 
 ;(async () => {

@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.media.audiofx.AudioEffect;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,10 +29,21 @@ public final class MainActivity extends Activity {
         root.setOnApplyWindowInsetsListener(MainActivity::pad);
         setContentView(root);
         PlayerHost.attach(this, root);
+        fromPlayer(getIntent());
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        fromPlayer(intent);
+    }
+
+    private void fromPlayer(Intent i) {
+        if (i != null) EqService.playerOpenedUs(this, i.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0));
     }
 
     private static WindowInsets pad(View v, WindowInsets w) {

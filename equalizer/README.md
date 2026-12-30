@@ -28,8 +28,11 @@ The APK lands in `android/app/build/outputs/apk/release/`. Android 9 or later. N
 
 - `EqService` is a foreground service: it holds the system-wide equalizer and keeps the player alive
   when the app is swiped away. Its notification has the controls and an off button.
-- **All sound** equalizes everything the phone plays (audio session 0). Android discourages this and
-  some phones ignore it; **Music players** instead follows apps that announce their audio session.
+- **Other apps**: phones differ in what they let through, so the in-app test tries four methods by ear:
+  classic effects or the precise 31-band one, each on all sound (audio session 0) or on players that
+  announce their session. The effect is rebuilt when a player starts or the output changes.
+- Players with an Equalizer button can open the app directly, which attaches it to that player.
+- With the classic effects, preamp and balance do not reach other apps.
 - Reverb applies only to music played inside the app.
 - "Force stop" in system settings always ends an app. Some brands also end background apps to save
   battery: set the app's battery use to Unrestricted.

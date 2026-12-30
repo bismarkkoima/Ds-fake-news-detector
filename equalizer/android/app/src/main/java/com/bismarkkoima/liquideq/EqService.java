@@ -13,7 +13,10 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.MediaMetadata;
 import android.media.audiofx.AudioEffect;
 import android.media.session.MediaSession;
@@ -23,9 +26,14 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.util.Log;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Keeps the sound going when the app is closed. It holds the system-wide equalizer, and as a
@@ -37,6 +45,11 @@ public final class EqService extends Service {
     private static final int NOTE = 1;
     private static final String ACT = "com.bismarkkoima.liquideq.";
 
+    /** Ways to reach other apps, in the order the in-app test tries them. */
+    static final List<String> METHODS = Arrays.asList("all-classic", "all-precise", "player-classic", "player-precise");
+    /** Sessions that players have announced, kept whichever method is in use. */
+    static final Set<Integer> players = new LinkedHashSet<>();
+
     private static EqService running;
     static volatile String status = "";
     private static boolean playing;
@@ -46,6 +59,9 @@ public final class EqService extends Service {
     private final Handler main = new Handler(Looper.getMainLooper());
     final Map<Integer, Effect> effects = new HashMap<>();
     private final Runnable applyNow = this::applyEffects;
+    private final Runnable rebuildNow = this::rebuild;
+    private int streams = -1;
+    private int pulses;
     private MediaSession session;
     private PowerManager.WakeLock wake;
     private Sound sound;
@@ -68,10 +84,32 @@ public final class EqService extends Service {
         refresh(c, now);
     }
 
-    static void scope(Context c, String scope) {
-        prefs(c).edit().putString("scope", scope).apply();
-        if (running != null) running.dropEffects();
-        refresh(c, false);
+    static String method(Context c) {
+        String m = prefs(c).getString("method", null);
+        return METHODS.contains(m) ? m : METHODS.get(0);
+    }
+
+    static void method(Context c, String method) {
+        if (!METHODS.contains(method)) return;
+        prefs(c).edit().putString("method", method).apply();
+        if (running != null) running.rebuild();
+    }
+
+    /** Switches to a method and makes other apps' sound dip three times, so the ear can judge it. */
+    static void test(Context c, String method) {
+        method(c, method);
+        if (running != null) running.pulse(6);
+    }
+
+    /** A player opened us from its own Equalizer button and said which session is its own. */
+    static void playerOpenedUs(Context c, int id) {
+        if (id <= 0) return;
+        players.add(id);
+        if (!prefs(c).getBoolean("confirmed", false) && method(c).startsWith("all")) {
+            method(c, METHODS.get(2));
+        } else if (running != null) {
+            running.update();
+        }
     }
 
     static SharedPreferences prefs(Context c) {
@@ -116,12 +154,15 @@ public final class EqService extends Service {
         sessions.addAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION);
         IntentFilter unplugged = new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY);
         if (Build.VERSION.SDK_INT >= 33) {
-            registerReceiver(players, sessions, RECEIVER_EXPORTED); // Sent by other apps' players.
+            registerReceiver(announcements, sessions, RECEIVER_EXPORTED); // Sent by other apps' players.
             registerReceiver(noisy, unplugged, RECEIVER_NOT_EXPORTED);
         } else {
-            registerReceiver(players, sessions);
+            registerReceiver(announcements, sessions);
             registerReceiver(noisy, unplugged);
         }
+        AudioManager audio = getSystemService(AudioManager.class);
+        audio.registerAudioPlaybackCallback(playback, main);
+        audio.registerAudioDeviceCallback(devices, main);
         sound = Sound.parse(prefs(this).getString("sound", null));
         goForeground();
     }
@@ -146,9 +187,12 @@ public final class EqService extends Service {
     @Override
     public void onDestroy() {
         if (running == this) running = null;
-        main.removeCallbacks(applyNow);
+        main.removeCallbacksAndMessages(null);
+        AudioManager audio = getSystemService(AudioManager.class);
+        audio.unregisterAudioPlaybackCallback(playback);
+        audio.unregisterAudioDeviceCallback(devices);
         dropEffects();
-        unregisterReceiver(players);
+        unregisterReceiver(announcements);
         unregisterReceiver(noisy);
         session.release();
         if (wake.isHeld()) wake.release();
@@ -174,15 +218,41 @@ public final class EqService extends Service {
         }
     };
 
-    private final BroadcastReceiver players = new BroadcastReceiver() {
+    /**
+     * Android puts a session 0 effect on whichever output is busy when the effect is created. If a
+     * player starts later on another output, the effect hangs on a silent one. So: create it anew.
+     */
+    final AudioManager.AudioPlaybackCallback playback = new AudioManager.AudioPlaybackCallback() {
+        @Override
+        public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> now) {
+            boolean more = now.size() > streams;
+            streams = now.size();
+            if (more) rebuildSoon();
+        }
+    };
+
+    private final AudioDeviceCallback devices = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] d) {
+            rebuildSoon();
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] d) {
+            rebuildSoon();
+        }
+    };
+
+    private final BroadcastReceiver announcements = new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
             int id = i.getIntExtra(AudioEffect.EXTRA_AUDIO_SESSION, 0);
-            if (id <= 0 || !scopeIsPlayers()) return;
+            if (id <= 0) return;
             if (AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION.equals(i.getAction())) {
-                attach(id);
-                applyEffects();
+                players.add(id);
+                update();
             } else {
+                players.remove(id);
                 Effect e = effects.remove(id);
                 if (e != null) e.release();
             }
@@ -190,10 +260,6 @@ public final class EqService extends Service {
     };
 
     // ---- Work ----
-
-    private boolean scopeIsPlayers() {
-        return "players".equals(prefs(this).getString("scope", "all"));
-    }
 
     private void update() {
         sound = Sound.parse(prefs(this).getString("sound", null));
@@ -214,34 +280,60 @@ public final class EqService extends Service {
         main.postDelayed(applyNow, 40);
     }
 
-    private void attach(int id) {
-        if (sound == null || effects.containsKey(id)) return;
-        try {
-            effects.put(id, new Effect(id, sound));
-            status = "";
-        } catch (RuntimeException e) {
-            status = id == 0
-                    ? "This phone does not allow one equalizer for all sound. Choose Music players instead."
-                    : "This phone refused the equalizer for that player.";
-        }
+    boolean testing() {
+        return pulses > 0;
     }
+
+    private void rebuildSoon() {
+        main.removeCallbacks(rebuildNow);
+        main.postDelayed(rebuildNow, 350); // Give the new output time to open.
+    }
+
+    private void rebuild() {
+        dropEffects();
+        applyEffects();
+    }
+
+    private void pulse(int left) {
+        main.removeCallbacksAndMessages(PULSE);
+        pulses = left;
+        applyEffects();
+        if (left > 0) main.postAtTime(() -> pulse(left - 1), PULSE, android.os.SystemClock.uptimeMillis() + 900);
+    }
+
+    private static final Object PULSE = new Object();
 
     private void applyEffects() {
         waiting = false;
         if (sound == null) return;
-        boolean all = !scopeIsPlayers();
-        if (all && sound.on) attach(0);
+        String method = method(this);
+        boolean all = method.startsWith("all");
+        boolean precise = method.endsWith("precise");
+        boolean testing = testing();
         // The in-app player already runs the full chain: never equalize it twice.
-        boolean enabled = sound.on && !(all && playing);
-        effects.entrySet().removeIf(entry -> {
+        boolean enabled = testing || (sound.on && !(all && playing));
+        Sound now = testing && pulses % 2 == 0 ? Sound.muffled() : sound;
+        String problem = "";
+
+        Set<Integer> wanted = new LinkedHashSet<>();
+        if (all) wanted.add(0);
+        else wanted.addAll(players);
+        if (wanted.isEmpty()) problem = getString(R.string.no_player);
+        for (int id : wanted) {
             try {
-                entry.getValue().apply(sound, enabled);
-                return false;
+                Effect e = effects.get(id);
+                if (e == null) effects.put(id, e = Effect.create(precise, id, now));
+                e.apply(now, enabled);
+                if (!e.inControl()) problem = getString(R.string.no_control);
             } catch (RuntimeException e) {
-                entry.getValue().release();
-                return true; // The session ended or another app took over.
+                Log.w("LiquidEq", method + " failed on session " + id, e);
+                Effect dead = effects.remove(id);
+                if (dead != null) dead.release();
+                if (all) problem = getString(R.string.refused);
+                else players.remove(id); // That player has closed its session.
             }
-        });
+        }
+        status = problem;
     }
 
     private void dropEffects() {

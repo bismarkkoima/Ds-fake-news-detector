@@ -9,6 +9,9 @@
     <string name="pause">Pause</string>
     <string name="next">Next</string>
     <string name="previous">Previous</string>
+    <string name="no_player">No music player has shared its sound yet. Start a new song in it, or open this app from the player\'s own Equalizer button.</string>
+    <string name="no_control">Another equalizer app is in charge of the sound. Turn it off or uninstall it, then test again.</string>
+    <string name="refused">This phone refused this method.</string>
     <color name="ink">#07090F</color>
     <style name="App" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>

@@ -5,7 +5,7 @@ import { SKINS, allPresets, settings, stepPreset, useSettings, type Skin } from 
 import { Curve } from './Curve'
 import { DeckView } from './DeckView'
 import { Icon, type IconName } from './Icon'
-import { Enhance, Presets, Queue } from './panels'
+import { Enhance, OtherApps, Presets, Queue } from './panels'
 
 type Tab = 'equalizer' | 'enhance' | 'presets' | 'queue'
 const TABS: { id: Tab; label: string; icon: IconName }[] = [
@@ -134,6 +134,7 @@ export function App() {
                 </>
               }
             />
+            <OtherApps nudge />
             <Curve />
           </div>
           <div className="pane-enhance"><Enhance /></div>

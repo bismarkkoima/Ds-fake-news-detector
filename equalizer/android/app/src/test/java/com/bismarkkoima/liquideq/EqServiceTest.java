@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config;
 import java.time.Duration;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {28, 34})
+@Config(sdk = {28, 34}, shadows = FiveBandEqualizer.class)
 public class EqServiceTest {
     private final Application app = RuntimeEnvironment.getApplication();
     private ServiceController<EqService> controller;
@@ -49,6 +49,7 @@ public class EqServiceTest {
     public void stop() {
         EqService.playing(app, false, "", "");
         controller.destroy();
+        EqService.players.clear();
     }
 
     private static void settle() {
@@ -73,23 +74,63 @@ public class EqServiceTest {
     }
 
     @Test
-    public void equalizesAllSoundButNotItsOwnPlayerTwice() {
+    public void equalizesAllSoundFromTheStart() {
         assertTrue(controller.get().effects.containsKey(0));
+        // 100 Hz edge +6, 1 kHz edge 0, 20 kHz edge -3, as five bands in millibels.
+        org.junit.Assert.assertArrayEquals(new short[]{600, 0, 0, -300, -300}, FiveBandEqualizer.LEVELS);
         assertEquals("Equalizer on: Rock", note().extras.getString(Notification.EXTRA_TITLE));
     }
 
     @Test
-    public void playersModeFollowsPlayers() {
-        EqService.scope(app, "players");
+    public void everyMethodAttachesOrExplains() {
+        for (String m : EqService.METHODS) {
+            EqService.method(app, m);
+            settle();
+            assertEquals(m, m.startsWith("all"), controller.get().effects.containsKey(0));
+            assertEquals(m, m.startsWith("player"), EqService.status.contains("No music player"));
+        }
+    }
+
+    @Test
+    public void playersMethodFollowsPlayers() {
+        EqService.method(app, "player-classic");
         settle();
         assertTrue(controller.get().effects.isEmpty());
         app.sendBroadcast(new Intent(AudioEffect.ACTION_OPEN_AUDIO_EFFECT_CONTROL_SESSION).putExtra(AudioEffect.EXTRA_AUDIO_SESSION, 42));
         settle();
         assertTrue(controller.get().effects.containsKey(42));
+        // Robolectric always reports that another app has control, so only the other message is checked.
+        assertFalse(EqService.status.contains("No music player"));
         app.sendBroadcast(new Intent(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION).putExtra(AudioEffect.EXTRA_AUDIO_SESSION, 42));
         settle();
         assertTrue(controller.get().effects.isEmpty());
-        EqService.scope(app, "all");
+    }
+
+    @Test
+    public void openingFromAPlayersEqualizerButtonAttachesToThatPlayer() {
+        Intent fromPlayer = new Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).putExtra(AudioEffect.EXTRA_AUDIO_SESSION, 77);
+        Robolectric.buildActivity(MainActivity.class, fromPlayer).setup();
+        settle();
+        assertTrue(controller.get().effects.containsKey(77));
+    }
+
+    @Test
+    public void aNewSongMovesTheEffectToTheBusyOutput() {
+        Effect before = controller.get().effects.get(0);
+        controller.get().playback.onPlaybackConfigChanged(new java.util.ArrayList<>());
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+        Effect after = controller.get().effects.get(0);
+        assertNotNull(after);
+        org.junit.Assert.assertNotSame(before, after);
+    }
+
+    @Test
+    public void theTestEndsBackOnTheUsersSound() {
+        EqService.test(app, "all-precise");
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8));
+        assertTrue(controller.get().effects.containsKey(0));
+        assertEquals("all-precise", EqService.method(app));
+        assertFalse(controller.get().testing());
     }
 
     @Test

@@ -7,12 +7,15 @@ import { allPresets, settings, type Settings } from './store'
 interface Bridge {
   apply(json: string): void
   playing(playing: boolean, title: string, artist: string): void
-  setScope(scope: Scope): void
-  scope(): Scope
+  /** Dips other apps' sound three times using one of four methods, and keeps that method. */
+  test(method: number): void
+  method(): number
+  confirm(heard: boolean): void
+  confirmed(): boolean
   status(): string
   isOn(): boolean
 }
-export type Scope = 'all' | 'players'
+export const METHODS = 4
 declare global {
   interface Window {
     NativeEq?: Bridge
@@ -39,6 +42,10 @@ export function nativeSound(s: Settings) {
     gains: EDGES.map((e) => +responseDb(e / Math.sqrt(ratio), s.gains, bass, clar).toFixed(2)),
     left: +(input + side(Math.max(0, bal))).toFixed(2),
     right: +(input + side(Math.max(0, -bal))).toFixed(2),
+    // For phones that only support Android's classic effects, which have bass on its own.
+    tone: EDGES.map((e) => +responseDb(e / Math.sqrt(ratio), s.gains, 0, clar).toFixed(2)),
+    bass: Math.round(s.bass * 10),
+    loudness: Math.round(s.loudness * 10),
     virtualizer: Math.round(s.virtualizer * 10),
     label: allPresets(s).find((p) => p.id === s.presetId)?.name ?? 'Custom',
   }

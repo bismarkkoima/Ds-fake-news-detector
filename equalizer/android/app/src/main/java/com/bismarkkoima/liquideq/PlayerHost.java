@@ -126,14 +126,27 @@ final class PlayerHost {
             MAIN.post(() -> EqService.playing(app, playing, title, artist));
         }
 
+        /** Makes other apps' sound dip three times using method 0 to 3. */
         @JavascriptInterface
-        public void setScope(String scope) {
-            MAIN.post(() -> EqService.scope(app, scope));
+        public void test(int method) {
+            if (method < 0 || method >= EqService.METHODS.size()) return;
+            MAIN.post(() -> EqService.test(app, EqService.METHODS.get(method)));
+        }
+
+        /** The user heard the test (or, with false, wants to be asked again). */
+        @JavascriptInterface
+        public void confirm(boolean heard) {
+            EqService.prefs(app).edit().putBoolean("confirmed", heard).apply();
         }
 
         @JavascriptInterface
-        public String scope() {
-            return EqService.prefs(app).getString("scope", "all");
+        public boolean confirmed() {
+            return EqService.prefs(app).getBoolean("confirmed", false);
+        }
+
+        @JavascriptInterface
+        public int method() {
+            return EqService.METHODS.indexOf(EqService.method(app));
         }
 
         /** False when the notification switched the equalizer off while no page was loaded. */
