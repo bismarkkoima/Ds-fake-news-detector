@@ -436,7 +436,7 @@ function tunePanel() {
   ] }
   function wheels() { return [
     h('h2', {}, 'Rims'),
-    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['flare', 'Flare'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['steel', 'Steel']], c.style, C('style')),
+    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['flare', 'Flare'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['turbine', 'Turbine'], ['steel', 'Steel']], c.style, C('style')),
     choice('Rim colour', [['0', 'One colour'], ['1', 'Black behind']], on(c.twoTone), C('twoTone')),
     slider('Rim size', c.rim, 15, 24, 1, (v) => v + ' inch', C('rim')), slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish')),
     h('h2', {}, 'Tyres and brakes'),

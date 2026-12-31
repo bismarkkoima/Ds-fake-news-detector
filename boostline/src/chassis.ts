@@ -1,11 +1,11 @@
-import { G, P3, PI, around, at, box, cyl, gear, lerp, merge, mirrorZ, outline, pair, plate, poly, range, spring, taper, tube, turned } from './geo'
+import { G, P3, PI, around, at, box, clamp, cyl, gear, lerp, merge, mirrorZ, outline, pair, plate, poly, range, smooth, spring, taper, tube, turned } from './geo'
 import * as THREE from 'three'
 import { CAR } from './body'
 import { Kit, Mat, Part } from './kit'
 
 export interface ChassisSpec {
-  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'flare' | 'mesh' | 'turbofan' | 'steel'; tyre: number
-  tip: 'hidden' | 'single' | 'dual' | 'quad' | 'centre' | 'side'; harness: boolean; twoTone: boolean; seats: number; rhd: boolean; screens: boolean; awd: boolean
+  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'flare' | 'mesh' | 'turbofan' | 'turbine' | 'steel'; tyre: number
+  tip: 'hidden' | 'single' | 'dual' | 'quad' | 'centre' | 'side'; harness: boolean; twoTone: boolean; seats: number; ownCabin?: boolean; rhd: boolean; screens: boolean; awd: boolean
   brake: 'stock' | 'sport' | 'race'
   exhaust: 'stock' | 'sport' | 'race'
   nitrous: number
@@ -62,7 +62,20 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
   // flare: flat spokes that widen into the rim, in close pairs, each with a lower step along its edges
   const paired = (line: P3[], drop: number, deep: number): G => merge(range(0, spokes - 1, spokes - 1).map((i) => bar(line.map(([x, y, w]) => { const a = PI / 2 + ((2 * PI) / spokes) * i + (spokes % 2 ? 0 : (i % 2 ? -1 : 1) * 0.035 * wide * (1.4 - x)); return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), w * wide] as P3 }), drop, deep)))
   const dark = style === 'flare' ? paired([[0.995, 0, 0.2], [0.86, 0, 0.13], [0.66, 0, 0.09], [0.4, 0, 0.08], [0.2, 0, 0.086]], 0.006, 0.026) : twin ? around(merge(both([[1.0, 0.222, 0.098], [0.4, 0.082, 0.062], [0.2, 0.04, 0.045]]).map((l) => bar(l, 0.007, 0.024))), spokes, 'z', PI / 2 + PI / spokes) : null
+  // turbine: broad blades that run straight out from the hub, bend, and sweep back as they widen; one edge stands a little higher
+  const turbine = () => {
+    const wide = Math.min(1.5, 10 / spokes), R = r - 0.012, K: P3[] = [[0.17, 0.2, 0.05], [0.29, 0.2, 0.044], [0.385, 0.17, 0.046], [0.47, 0.08, 0.058], [0.61, -0.035, 0.08], [0.79, -0.13, 0.106], [0.995, -0.205, 0.13]]
+    const rows = range(0, 1, 36).map((t) => { const q = t * (K.length - 1), i = Math.min(K.length - 2, Math.floor(q)), k = q - i, g = (j: number) => K[clamp(j, 0, K.length - 1)]; return [0, 1, 2].map((c) => 0.5 * (2 * g(i)[c] + (g(i + 1)[c] - g(i - 1)[c]) * k + (2 * g(i - 1)[c] - 5 * g(i)[c] + 4 * g(i + 1)[c] - g(i + 2)[c]) * k * k + (3 * g(i)[c] - g(i - 1)[c] - 3 * g(i + 1)[c] + g(i + 2)[c]) * k ** 3)) as P3 })
+    const xy = rows.map(([d, a]) => [d * Math.cos(a), d * Math.sin(a)]), cut = rows.map(([d, , w], i) => {
+      const p = xy[Math.max(0, i - 1)], q = xy[Math.min(xy.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = -(q[1] - p[1]) / l, ny = (q[0] - p[0]) / l, tilt = 0.007 * smooth(0.3, 0.7, d)
+      const put = (k: number, deep: number): P3 => { const u = (xy[i][0] + nx * w * wide * k) * R, v = (xy[i][1] + ny * w * wide * k) * R; return [u, v, lerp(hub, face + 0.006, clamp((Math.hypot(u, v) - 0.045) / (R - 0.045), 0, 1) ** 1.2) - deep] }
+      return [put(-1, 0.03), put(-1, 0.0025 + tilt), put(-0.92, tilt), put(0.9, 0), put(1, 0.0025), put(1, 0.032)]
+    })
+    // every face of the blade is its own strip, so its edges stay crisp and its length stays smooth
+    return merge(range(0, 4, 4).map((j) => { const g = new THREE.BufferGeometry(), idx: number[] = []; g.setAttribute('position', new THREE.Float32BufferAttribute(cut.flatMap((c) => [...c[j], ...c[j + 1]]), 3)); for (let i = 0; i < cut.length - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3) } g.setIndex(idx); g.computeVertexNormals(); return g.toNonIndexed() }))
+  }
   const arms = (): G => {
+    if (style === 'turbine') return merge([around(turbine(), spokes, 'z', PI / 2), turned([[r - 0.03, face - 0.012], [r - 0.022, face - 0.001], [r - 0.006, face + 0.004], [r - 0.002, face - 0.004]].reverse() as any, 'z', seg), turned([[0.03, hub + 0.004], [0.062, hub + 0.002], [0.076, hub - 0.003], [0.082, hub - 0.014]].reverse() as any, 'z', 48)])
     if (twin) return merge([around(merge([...both([[0.985, 0.282, 0.036], [0.4, 0.115, 0.027], [0.27, 0.058, 0.024], [0.15, 0.03, 0.026]]), ...both([[0.99, 0.155, 0.04], [0.42, 0.045, 0.021], [0.33, 0.036, 0.004]])].map((l) => bar(l, 0, 0.012))), spokes, 'z', PI / 2 + PI / spokes),
       turned([[r - 0.02, face - 0.004], [r - 0.02, face + 0.002], [r - 0.004, face + 0.006], [r - 0.002, face - 0.004]].reverse() as any, 'z', seg), turned([[0.03, hub - 0.004], [0.034, hub + 0.0015], [0.046, hub + 0.0015], [0.05, hub - 0.006]].reverse() as any, 'z', 48)])
     const n = spokes, step = PI / n
@@ -83,7 +96,7 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
   }
   const hubG = turned([[0.02, hub - 0.05], [0.072, hub - 0.05], [0.074, hub - 0.012], [0.062, hub - 0.002], [0.034, hub + 0.001], [0.032, hub + 0.012], [0, hub + 0.014]], 'z', 32)
   const nut = at(cyl(0.0095, 0.018, 'z', 6), 0.052, 0, hub + 0.002)
-  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), dark, nuts: style === 'flare' ? around(at(cyl(0.0105, 0.012, 'z', 6), 0.062, 0, hub), 5, 'z', PI / 2) : around(twin ? at(cyl(0.0095, 0.018, 'z', 6), 0.066, 0, hub - 0.004) : nut, twin ? spokes : 5, 'z', twin ? PI / 2 : 0) }
+  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), dark, nuts: style === 'turbine' ? turned([[0, hub + 0.009], [0.024, hub + 0.0085], [0.03, hub + 0.006], [0.031, hub + 0.001]].reverse() as any, 'z', 40) : style === 'flare' ? around(at(cyl(0.0105, 0.012, 'z', 6), 0.062, 0, hub), 5, 'z', PI / 2) : around(twin ? at(cyl(0.0095, 0.018, 'z', 6), 0.066, 0, hub - 0.004) : nut, twin ? spokes : 5, 'z', twin ? PI / 2 : 0) }
 }
 
 export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
@@ -95,10 +108,10 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
   const low = s.ride / 1000
 
   for (const [id, label, x, side] of corners) {
-    const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g))
+    const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g)), turn = (g: G) => (side < 0 && s.style === 'turbine' ? g.clone().rotateY(PI) : f(g)) // turbine blades sweep the same way on both sides, like on the real wheels
     const front = x > 0
     const wheel = kit.add('wheel-' + id, label + ' wheel', 'wheels', 'Alloy rim and radial tyre. A bigger rim leaves room for bigger brakes; the tyre is the only thing touching the road.', [0, 0, 1.15 * side],
-      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : 'rim'], [f(W.arms), 'rim'], [f(W.nuts), 'chrome'], ...(W.dark ? [[f(W.dark), s.twoTone ? 'gloss' : 'rim'] as [G, Mat]] : []))
+      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : 'rim'], [turn(W.arms), 'rim'], [f(W.nuts), 'chrome'], ...(W.dark ? [[f(W.dark), s.twoTone ? 'gloss' : 'rim'] as [G, Mat]] : []))
     wheel.inner.position.set(x, Y, T * side)
     spin.push(wheel)
     const holes: G[] = []
@@ -251,9 +264,11 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
   const fins = range(0, 8, 8).map((i) => at(box(0.13, 0.008, 0.004, 0.001), 0.6, 0.402, 0.44 + i * 0.012))
   kit.add('ecu', 'Engine computer (ECU)', 'electrics', 'Reads the sensors and decides fuel and spark for every single firing. This is what the MAP screen programs.', [0.1, 0.35, 0.55], [[at(box(0.15, 0.03, 0.12, 0.006), 0.6, 0.38, 0.488), ...fins], 'alu'], [at(box(0.03, 0.022, 0.09), 0.685, 0.38, 0.488), 'black'])
   const wire = (pts: P3[], r = 0.006) => tube(pts, r, 50, 6)
-  kit.add('harness', 'Wiring harness', 'electrics', 'The nerves of the car: over a kilometre of wire in a modern one.', [0, 0.4, 0],
-    [[wire([[0.7, 0.38, 0.49], [0.78, 0.5, 0.5], [1.0, 0.72, 0.42], [1.6, 0.62, 0.56], [2.0, 0.55, 0.55]], 0.008), wire([[0.78, 0.5, 0.5], [0.76, 0.66, 0], [0.8, 0.66, -0.4], [1.2, 0.64, -0.58], [1.98, 0.55, -0.55]]),
-      wire([[0.6, 0.36, 0.45], [0.3, 0.23, 0.68], [-0.7, 0.23, 0.68], [-1.0, 0.5, 0.52], [-1.9, 0.6, 0.55], [-2.05, 0.7, 0.4], [-2.05, 0.7, -0.4]])], 'black'])
+  // in a car with its own carpet the wires run under the floor and up the engine side of the bulkhead
+  const wires: P3[][] = s.ownCabin
+    ? [[[0.7, 0.19, 0.49], [1.0, 0.24, 0.52], [1.08, 0.5, 0.52], [1.14, 0.7, 0.45], [1.6, 0.62, 0.56], [2.0, 0.55, 0.55]], [[1.08, 0.5, 0.52], [1.07, 0.66, 0], [1.07, 0.66, -0.4], [1.2, 0.64, -0.58], [1.98, 0.55, -0.55]], [[0.6, 0.18, 0.45], [0.3, 0.19, 0.68], [-0.7, 0.19, 0.68], [-1.0, 0.22, 0.6], [-1.5, 0.42, 0.52], [-1.9, 0.5, 0.55], [-2.12, 0.6, 0.4], [-2.12, 0.6, -0.4]]]
+    : [[[0.7, 0.38, 0.49], [0.78, 0.5, 0.5], [1.0, 0.72, 0.42], [1.6, 0.62, 0.56], [2.0, 0.55, 0.55]], [[0.78, 0.5, 0.5], [0.76, 0.66, 0], [0.8, 0.66, -0.4], [1.2, 0.64, -0.58], [1.98, 0.55, -0.55]], [[0.6, 0.36, 0.45], [0.3, 0.23, 0.68], [-0.7, 0.23, 0.68], [-1.0, 0.5, 0.52], [-1.9, 0.6, 0.55], [-2.05, 0.7, 0.4], [-2.05, 0.7, -0.4]]]
+  kit.add('harness', 'Wiring harness', 'electrics', 'The nerves of the car: over a kilometre of wire in a modern one.', [0, 0.4, 0], [wires.map((w, i) => wire(w, i ? 0.006 : 0.008)), 'black'])
 
   // interior
   const seat = (z: number) => {
