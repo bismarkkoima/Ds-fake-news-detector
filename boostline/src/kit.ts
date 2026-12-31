@@ -11,7 +11,7 @@ export const SYSTEMS = {
 export type Sys = keyof typeof SYSTEMS
 export type Mat =
   | 'paint' | 'paint2' | 'trim' | 'glass' | 'lens' | 'redlens' | 'amber' | 'chrome' | 'steel' | 'alu' | 'iron' | 'rubber' | 'black'
-  | 'copper' | 'gold' | 'red' | 'blue' | 'yellow' | 'cloth' | 'rim' | 'hot' | 'white' | 'shell' | 'spark' | 'custom'
+  | 'copper' | 'gold' | 'red' | 'blue' | 'yellow' | 'cloth' | 'rim' | 'hot' | 'white' | 'shell' | 'spark' | 'custom' | 'carbon' | 'clear' | 'caliper' | 'accent' | 'plate' | 'leather' | 'badge' | 'privacy' | 'gloss'
 
 export class Part {
   /** Explode and edits move `group`; engine motion moves `inner`. */
@@ -32,6 +32,7 @@ export class Kit {
   add(id: string, name: string, sys: Sys, info: string, explode: P3, ...list: [G | G[], Mat][]): Part {
     const p = new Part(id, name, sys, info, new THREE.Vector3(...explode))
     for (const [g, mat] of list) {
+      if (Array.isArray(g) && !g.length) continue
       const mesh = new THREE.Mesh(merge(Array.isArray(g) ? g : [g]))
       mesh.userData.mat = mat
       mesh.name = `${name} (${mat})`

@@ -8,8 +8,10 @@ import { LAYOUTS, strokeName } from './layouts'
 import { MapView } from './mapview'
 import { FUELS, LOAD, Point, RPM, Warning, at as sample, boostAt, boosted, check, displacement, dyno, knockLimit, sprint } from './sim'
 import { Sound } from './sound'
-import { Build, Shape, fresh, mapsOf, parse, store } from './state'
-import { Shade, View } from './view'
+import { BUILTIN, COUPE, CarShape, parseShape, roofTop } from './shape'
+import { Build, Shape, buildFor, carFile, fresh, mapsOf, parse, store } from './state'
+import { Trace } from './trace'
+import { Bend, Shade, View } from './view'
 
 type Attrs = Record<string, any>
 function h(tag: string, attrs: Attrs = {}, ...kids: any[]): any {
@@ -28,10 +30,10 @@ type Mode = (typeof MODES)[number][0]
 
 let build = store.load()
 let mode: Mode = 'car'
-let car: { kit: Kit; engine: EngineBuild; update(d: number, t: number, w: number): void }
+let car: { kit: Kit; engine: EngineBuild; at: number[]; update(d: number, t: number, w: number): void }
 let imported: Imported | null = null
 let run: Point[] = [], lastRun: Point[] = [], warnings: Warning[] = [], times = sprint(build.tune, mapsOf(build))
-let open = new Set<string>(), search = '', axis = 0, editTool: 'p' | 'r' | 's' = 'p'
+let open = new Set<string>(), search = '', editTool: 'p' | 'r' | 's' | 'd' = 'p', bothSides = true, tuneTab = 'power', garageOpen = false
 let detail = Number(safe('boostline.detail')) || (matchMedia('(pointer: coarse)').matches ? 0.7 : 1)
 let table: 'fuel' | 'ign' = 'fuel', scope: 'cell' | 'rpm' | 'load' = 'cell', cell: [number, number] = [7, 4]
 let stlScale = 24
@@ -46,17 +48,23 @@ const tools = h('div', { class: 'tools' }), panel = h('div', { class: 'panel' })
 const callout = h('div', { class: 'callout', hidden: true }), busy = h('div', { class: 'busy', hidden: true }, 'Building 3D model')
 const tachOut = h('output'), tachBar = h('i'), rev = h('button', { class: 'btn rev' }, 'Hold to rev')
 const tach = h('div', { class: 'tach', hidden: true }, tachOut, h('div', { class: 'leds' }, tachBar), rev)
-const stage = h('div', { class: 'stage' }, canvas, plot, tools, callout, tach, busy)
+const sketch = h('canvas', { class: 'plot', hidden: true, role: 'img', 'aria-label': 'Side outline of the car. Drag the dots to change its shape.' }) as HTMLCanvasElement
+const stage = h('div', { class: 'stage' }, canvas, plot, sketch, tools, callout, tach, busy)
 const led = h('span', { class: 'led' })
 const keys = MODES.map(([id, label], i) => h('button', { onclick: () => go(id), 'data-mode': id }, h('em', {}, i + 1), label))
 const startKey = h('button', { class: 'start', 'aria-pressed': 'false', onclick: () => toggleEngine() }, 'Start')
 const picker = h('input', { type: 'file', class: 'file', tabindex: -1, 'aria-label': 'Open a file', onchange: () => { const f = picker.files[0]; picker.value = ''; if (f) openFile(f) } })
+const photoPicker = h('input', { type: 'file', accept: 'image/*', class: 'file', tabindex: -1, 'aria-label': 'Open a photo', onchange: async () => { const f = photoPicker.files[0]; photoPicker.value = ''; if (!f) return; try { trace.photo = await createImageBitmap(f); trace.draw(); draw() } catch { toast('This picture could not be read. Try a .jpg or .png.') } } })
 document.getElementById('app').append(h('div', { class: 'unit' },
   h('header', { class: 'brand' }, h('b', {}, 'BOOSTLINE'), 'Mobile tuning station', led),
   h('main', { class: 'screen' }, h('div', { class: 'bar' }, title, read), stage, panel),
-  h('nav', { class: 'keys', 'aria-label': 'Screens' }, keys, startKey)), picker)
+  h('nav', { class: 'keys', 'aria-label': 'Screens' }, keys, startKey)), picker, photoPicker)
 
-const view = new View(canvas), maps = new MapView(canvas)
+const view = new View(canvas), maps = new MapView(canvas), trace = new Trace(sketch)
+const richPref = safe('boostline.rich')
+view.rich = richPref !== '0'
+const shapeNow = () => build.car ?? COUPE
+trace.done = (s) => { const v = parseShape(s); trace.shape = structuredClone(v); trace.draw(); change(() => { build.car = v }, 'shape') }
 
 function toast(t: string, ms = 4200) {
   document.querySelector('.toast')?.remove()
@@ -90,6 +98,7 @@ function simulate() {
   run = dyno(build.tune, m); warnings = check(build.tune, m, run); times = sprint(build.tune, m)
 }
 function syncView() {
+  view.options = { ...build.look }; view.size(shapeNow())
   view.colors = build.colors
   view.edits = imported ? { ...Object.fromEntries(Object.entries(imported.colors).map(([k, color]) => [k, { color }])), ...Object.fromEntries(Object.entries(build.edits).filter(([k]) => k.startsWith('import-')).map(([k, e]) => [k, { color: imported.colors[k], ...e }])) } : build.edits
 }
@@ -117,8 +126,8 @@ function rebuild() {
     const t = build.tune
     try {
       car = buildCar({
-        body: build.body as any, detail,
-        chassis: { ...(build.chassis as any), exhaust: t.exhaust, nitrous: t.nitrous },
+        body: build.body, detail, car: { ...shapeNow(), badge: build.look.badge },
+        chassis: { ...(build.chassis as any), exhaust: t.exhaust, nitrous: t.nitrous, awd: t.awd },
         engine: { layout: t.layout, bore: t.bore, stroke: t.stroke, induction: t.induction, turboSize: t.turboSize, nitrous: t.nitrous, cover: build.colors.cover },
       })
       car.update(crankDeg, 0, 0)
@@ -152,7 +161,7 @@ function scopeView() {
 let solo: string | null = null, wantCut = true
 function go(m: Mode, first = false) {
   const was = mode
-  mode = m; solo = null
+  mode = m; solo = null; endTrace()
   if (was !== m) { view.selected = null; view.spot = null; view.explode = 0 }
   view.cutaway = m === 'engine' && wantCut
   const is2d = m === 'dyno'
@@ -167,8 +176,11 @@ function go(m: Mode, first = false) {
   draw()
 }
 function home(now = false) {
-  if (mode === 'engine' && !imported) view.look([3.0, 1.25, 1.55], [1.42, 0.49, 0], now)
-  else view.look([3.95, 1.45, 3.15], [0.05, 0.52, 0], now)
+  if (mode === 'engine' && !imported) { const [x, y] = car?.at ?? [0, 0]; view.look([3.0 + x, 1.25 + y, 1.55], [1.42 + x, 0.49 + y, 0], now) }
+  else {
+    const s = shapeNow(), tall = roofTop(s), k = imported ? 1 : Math.max((s.front + s.rear) / 4.49, (tall / 1.25) * 0.86)
+    view.look([3.95 * k, 1.45 * Math.sqrt(k) + (k - 1) * 0.5, 3.15 * k], [0.05, imported ? 0.52 : tall * 0.43, 0], now)
+  }
 }
 const seg = (opts: [string, string][], val: any, pick: (v: string) => void, cls = '') => h('div', { class: 'seg ' + cls, role: 'group' }, opts.map(([v, l]) => h('button', { 'aria-pressed': String(String(val) === v), onclick: () => pick(v) }, l)))
 function choice(label: string, opts: [string, string][], val: any, pick: (v: string) => void, cls = 'wide') {
@@ -204,7 +216,7 @@ function draw() {
     h('button', { onclick: () => step(undo, redo), disabled: !undo.length }, 'Undo'), h('button', { onclick: () => step(redo, undo), disabled: !redo.length }, 'Redo'),
     h('span', {}, h('strong', {}, Math.round(peak?.power ?? 0)), 'hp'), h('span', {}, h('strong', {}, Math.round(tq)), 'Nm'),
     h('button', { class: 'lamp ' + (bad?.level ?? ''), onclick: () => go('dyno') }, bad ? bad.title : 'Engine safe'))
-  const is3d = mode === 'car' || mode === 'engine' || mode === 'tune' || mode === 'files'
+  const is3d = tracing ? false : mode === 'car' || mode === 'engine' || mode === 'tune' || mode === 'files'
   tools.replaceChildren(...(is3d ? [
     seg([['paint', 'Paint'], ['mesh', 'Mesh'], ['wire', 'Wire'], ['xray', 'X-ray']], view.shade, (v) => { view.shade = v as Shade; view.refresh(); draw() }),
     seg([['home', 'Reset view']], '', () => { home() })] : mode === 'map' ? [seg([['fuel', 'Fuel'], ['ign', 'Spark']], table, (v) => { table = v as any; showMap(); draw() })] : []))
@@ -218,7 +230,33 @@ function draw() {
 }
 
 function select(p: Part | null, spot = false) {
+  view.mark(null)
   view.selected = p; view.spot = spot && !imported ? p : null; solo = null; scopeView(); draw(); panel.scrollTop = 0
+}
+/** Starts a new push or pull where the finger landed. */
+function startBend() {
+  const p = view.selected, { c, n } = view.hit
+  change(() => { const e = editOf(p.id); e.d = [...(e.d ?? []).filter((b) => b.v.some(Boolean)), { c, n, r: 0.25, v: [0, 0, 0, 0] }] }, 'edit')
+  view.mark(p, c)
+}
+function bendCard(p: Part, e: any) {
+  const list: Bend[] = e.d ?? [], b = list[list.length - 1], other = p.id.replace(/-(r|l)$/, (_, s) => (s === 'r' ? '-l' : '-r')), twin = other !== p.id && view.parts.some((q) => q.id === other)
+  if (!b) return [h('p', {}, 'Tap a spot on the yellow part. Then pull it out, push it in or drag it any way you like.')]
+  const flip = (x: Bend): Bend => ({ c: [x.c[0], x.c[1], -x.c[2]], n: [x.n[0], x.n[1], -x.n[2]], r: x.r, v: [x.v[0], x.v[1], x.v[2], -x.v[3]] })
+  const put = (edits: any, f: (x: Bend) => void) => {
+    const mine = (edits[p.id] = structuredClone(edits[p.id] ?? {})), d: Bend[] = (mine.d ??= []), was = JSON.stringify(flip(d[d.length - 1]))
+    f(d[d.length - 1])
+    if (!bothSides || !twin) return
+    const o = (edits[other] = structuredClone(edits[other] ?? {})), od: Bend[] = (o.d ??= []), i = od.findIndex((x) => JSON.stringify(x) === was)
+    i < 0 ? od.push(flip(d[d.length - 1])) : (od[i] = flip(d[d.length - 1]))
+  }
+  const s = (label: string, val: number, lo: number, hi: number, st: number, f: (x: Bend, v: number) => void) => slider(label, Math.round(val * 1000), lo, hi, st, (v) => v + ' mm', (v) => change(() => put(build.edits, (x) => f(x, v / 1000)), 'edit'), (v) => { const c = { ...build.edits }; put(c, (x) => f(x, v / 1000)); view.edits = c; view.refresh() })
+  return [
+    s('Pull out or push in', b.v[0], -200, 200, 2, (x, v) => (x.v[0] = v)), s('Reach', b.r, 30, 900, 10, (x, v) => (x.r = v)),
+    s('Drag forward', b.v[1], -300, 300, 5, (x, v) => (x.v[1] = v)), s('Drag up', b.v[2], -300, 300, 5, (x, v) => (x.v[2] = v)), s('Drag right', b.v[3], -300, 300, 5, (x, v) => (x.v[3] = v)),
+    twin && choice('Same on the other side', [['1', 'Yes'], ['0', 'No']], bothSides ? 1 : 0, (v) => { bothSides = v === '1'; draw() }),
+    h('p', {}, 'Tap another spot to add the next change.'), btn('Remove all reshaping from this part', () => { view.mark(null); change(() => { delete build.edits[p.id].d }, 'edit') }, 'full'),
+  ]
 }
 const editOf = (id: string) => (build.edits[id] ??= {})
 function partCard(p: Part) {
@@ -242,8 +280,8 @@ function partCard(p: Part) {
       btn('Done', () => select(null), 'go full')),
     h('h2', {}, 'Change this part'),
     shape && (['w', 'h', 'd'] as const).map((k, i) => slider(['Length', 'Height', 'Width'][i], Math.round(shape[k] * 1000), 5, 2000, 5, (v) => v + ' mm', (v) => change(() => (build.shapes.find((s) => s.id === p.id)[k] = v / 1000), 'shape'))),
-    seg([['p', 'Move'], ['r', 'Turn'], ['s', 'Scale']], editTool, (v) => { editTool = v as any; draw() }, 'wide'),
-    editTool === 's' ? slider('Size', Math.round((e.s ?? 1) * 100), 20, 300, 1, (v) => v + '%', (v) => set((x) => (x.s = v / 100)), live((x) => { x.s = x._ / 100; delete x._ }))
+    seg([['p', 'Move'], ['r', 'Turn'], ['s', 'Scale'], ['d', 'Reshape']], editTool, (v) => { editTool = v as any; view.mark(null); draw() }, 'wide'),
+    editTool === 'd' ? bendCard(p, e) : editTool === 's' ? slider('Size', Math.round((e.s ?? 1) * 100), 20, 300, 1, (v) => v + '%', (v) => set((x) => (x.s = v / 100)), live((x) => { x.s = x._ / 100; delete x._ }))
       : AX.map((a, i) => editTool === 'p' ? slider(a, Math.round((e.p?.[i] ?? 0) * 1000), -1500, 1500, 5, (v) => v + ' mm', (v) => set(slot('p', i, v / 1000)), (v) => live(slot('p', i, v / 1000))(v))
         : slider('Around ' + a.toLowerCase(), e.r?.[i] ?? 0, -180, 180, 1, (v) => v + '°', (v) => set(slot('r', i, v)), (v) => live(slot('r', i, v))(v))),
     swatches('Colour', e.color ?? '#8d949b', (c) => set((x) => (x.color = c))),
@@ -265,13 +303,62 @@ function systemList(parts: Part[]) {
       } }, p.name)).map((b) => h('li', {}, b))))
   }))
 }
+// ---- choosing and shaping a car
+let tracing = false
+function pickCar(s: CarShape | null) {
+  imported = null; view.selected = null
+  change(() => { build = s ? buildFor(s) : fresh() }, 'shape'); go('car'); home()
+  toast(`${s?.name ?? COUPE.name} is on the stand. Undo brings back the last car.`)
+}
+let dropCar = ''
+function carList() {
+  const mine = store.cars(), now = shapeNow().name
+  const row = (s: CarShape | null, name: string, own: boolean) => h('li', { class: 'sys' }, h('button', { 'aria-current': String(name === now), onclick: () => pickCar(s) }, name),
+    own ? h('button', { class: 'eye', onclick: () => { if (dropCar === name) { store.setCars(mine.filter((c) => c.name !== name)); dropCar = '' } else dropCar = name; draw() } }, dropCar === name ? 'Tap to remove' : 'Remove') : null)
+  return [
+    h('h2', {}, 'Car'), h('div', { class: 'stat' }, h('span', {}, 'On the stand'), h('b', {}, now)),
+    btn(garageOpen ? 'Close the car list' : 'Choose another car', () => { garageOpen = !garageOpen; draw() }, 'full'),
+    garageOpen && h('ul', { class: 'list' }, BUILTIN.map((s) => row(s === COUPE ? null : s, s.name, false)), mine.map((s) => row(s, s.name, true))),
+    h('div', { class: 'btns' }, btn('Load a car file', () => picker.click(), 'go'), btn('Edit body shape', startTrace)),
+  ]
+}
+function startTrace() {
+  tracing = true; view.selected = null; trace.shape = structuredClone(shapeNow()); canvas.hidden = true; sketch.hidden = false; tools.replaceChildren(); draw(); trace.draw(); panel.scrollTop = 0
+}
+function endTrace() { if (!tracing) return; tracing = false; sketch.hidden = true; canvas.hidden = mode === 'dyno'; view.dirty = true }
+function tracePanel() {
+  const s = trace.shape, p = trace.place
+  const num = (label: string, k: string, lo: number, hi: number, fmt = (v: number) => v + ' mm', q = 1000) => slider(label, Math.round(s[k] * q), lo, hi, 1, fmt, (v) => { s[k] = v / q; trace.done(s) }, (v) => { s[k] = v / q; trace.draw() })
+  const pic = (label: string, k: 'size' | 'x' | 'y' | 'fade', lo: number, hi: number, fmt: (v: number) => string) => slider(label, Math.round(p[k] * 100), lo, hi, 1, fmt, (v) => { p[k] = v / 100; trace.draw() }, (v) => { p[k] = v / 100; trace.draw() })
+  return [
+    btn('Show the car in 3D', () => { endTrace(); draw(); home() }, 'go full'),
+    h('p', {}, 'Put a photo taken straight from the side behind the lines, then drag the dots until they match. The nose points right.'),
+    btn(trace.photo ? 'Use another photo' : 'Add a side photo', () => photoPicker.click(), 'full'),
+    trace.photo && [pic('Photo size', 'size', 30, 300, (v) => v + '%'), pic('Photo left or right', 'x', -300, 300, (v) => v + ' cm'), pic('Photo up or down', 'y', -200, 200, (v) => v + ' cm'), pic('Photo strength', 'fade', 10, 100, (v) => v + '%'),
+      btn('Mirror the photo', () => { p.flip = !p.flip; trace.draw() }, 'full')],
+    h('h2', {}, 'Not visible from the side'),
+    num('Full width', 'width', 1400, 2200), num('Cabin width', 'roofW', 75, 100, (v) => v + '%', 100), num('Glass lean', 'lean', 0, 45, (v) => v + '%', 100), num('Cabin narrows to the back', 'taper', 0, 35, (v) => v + '%', 100),
+    num('Cabin squareness', 'boxy', 22, 60, (v) => (v / 10).toFixed(1), 10), num('Nose squareness', 'noseSquare', 20, 80, (v) => (v / 10).toFixed(1), 10), num('Tail squareness', 'tailSquare', 20, 80, (v) => (v / 10).toFixed(1), 10),
+    num('Nose leans back', 'noseRake', 0, 400), num('Tail tucks in', 'tailRake', 0, 400), num('Mirror size', 'mirror', 60, 200, (v) => v + '%', 100),
+    choice('Doors', [['2', 'Two'], ['4', 'Four']], s.doors, (v) => { s.doors = +v as 2 | 4; trace.done(s) }),
+    choice('Rear opening', [['0', 'Trunk'], ['1', 'Tailgate']], s.tailgate ? 1 : 0, (v) => { s.tailgate = v === '1'; trace.done(s) }),
+    choice('Grille', [['0', 'Thin bars'], ['5', '5 solid'], ['8', '8 solid'], ['11', '11 solid']], s.slats, (v) => { s.slats = +v; trace.done(s) }),
+    btn('Save this car as a file', saveCar, 'full'),
+  ]
+}
+async function saveCar() {
+  const c = carFile(build, shapeNow())
+  try { toast(`Saved to ${await save(c.name.replace(/[^\w-]+/g, '-') + '-car.json', 'application/json', JSON.stringify(c))}. Anyone with Boostline can load it.`) } catch (e) { toast((e as Error).message) }
+}
 function carPanel() {
   if (view.selected) return partCard(view.selected)
   const st = view.stats(), hid = Object.values(build.edits).filter((e) => e.hidden).length
   const find = h('input', { type: 'search', placeholder: 'Find a part, e.g. piston', 'aria-label': 'Find a part', 'data-key': 'find', oninput: () => { search = find.value; list.replaceWith((list = systemList(view.parts))) } })
   find.value = search
   let list = systemList(view.parts)
+  if (tracing) return tracePanel()
   return [
+    !imported && carList(),
     slider('Pull apart', Math.round(view.explode * 100), 0, 100, 1, (v) => v + '%', (v) => { view.explode = v / 100; view.refresh() }, (v) => { view.explode = v / 100; view.refresh() }),
     h('p', {}, 'Tap any part to see what it does and change it.'),
     hid > 0 && btn(`Show ${hid} hidden part${hid > 1 ? 's' : ''}`, () => change(() => { for (const e of Object.values(build.edits)) delete e.hidden }, 'edit'), 'full'),
@@ -281,6 +368,7 @@ function carPanel() {
     h('h2', {}, 'Mesh data'),
     [['Triangles', st.tri], ['Vertices', st.verts], ['Parts shown', st.parts], ['Materials', st.mats]].map(([a, b]) => h('div', { class: 'stat' }, h('span', {}, a), h('b', {}, b.toLocaleString('en')))),
     choice('Model detail', [['0.45', 'Low'], ['0.7', 'Medium'], ['1', 'High']], detail, (v) => { detail = +v; try { localStorage.setItem('boostline.detail', v) } catch { /* not saved */ } rebuild() }),
+    choice('Floor reflections', [['1', 'On'], ['0', 'Off']], view.rich ? 1 : 0, (v) => { view.rich = v === '1'; try { localStorage.setItem('boostline.rich', v) } catch { /* not saved */ } view.refresh(); draw() }),
   ]
 }
 function settle(kit: Kit) { // rest a turned model on the ground again
@@ -319,7 +407,13 @@ function tunePanel() {
   const B = (k: string) => (v: any) => change(() => { b[k] = typeof b[k] === 'number' ? +v : typeof b[k] === 'boolean' ? v === '1' : v }, 'shape')
   const C = (k: string) => (v: any) => change(() => { c[k] = typeof c[k] === 'number' ? +v : typeof c[k] === 'boolean' ? v === '1' : v }, 'shape')
   const col = (k: string) => (v: string) => change(() => { build.colors[k] = v }, 'color')
+  const LK = (k: string) => (v: any, geo = false) => change(() => { build.look[k] = v }, geo ? 'shape' : 'color')
+  const YN: [string, string][] = [['1', 'Fitted'], ['0', 'None']], PC: [string, string][] = [['0', 'Painted'], ['1', 'Carbon']], LV: [string, string][] = [['none', 'None'], ['street', 'Street'], ['race', 'Race']], on = (x: boolean) => (x ? 1 : 0)
   return [
+    h('div', { class: 'seg grid tabs' }, ([['power', 'Power'], ['wheels', 'Wheels'], ['body', 'Body'], ['trail', 'Off-road'], ['cabin', 'Cabin'], ['colour', 'Colour']]).map(([k, l]) => h('button', { 'aria-pressed': String(tuneTab === k), onclick: () => { tuneTab = k; draw(); panel.scrollTop = 0 } }, l))),
+    ...{ power, wheels, body, trail, cabin, colour }[tuneTab](),
+  ]
+  function power() { return [
     h('h2', {}, 'Boost'),
     choice('Air supply', [['na', 'None'], ['turbo', 'Turbo'], ['twin', 'Twin'], ['super', 'Blower']], t.induction, (v) => change(() => { t.induction = v as any; if (v !== 'na' && t.boost < 0.3) t.boost = 0.6 }, 'shape')),
     boosted(t) && slider('Boost', t.boost, 0.2, 3, 0.05, (v) => `${v.toFixed(2)} bar`, T('boost')),
@@ -331,21 +425,60 @@ function tunePanel() {
     choice('Cylinder head', [['0', 'Stock'], ['1', 'Ported'], ['2', 'Race']], t.headwork, T('headwork')),
     choice('Pistons and rods', [['0', 'Stock'], ['1', 'Forged'], ['2', 'Billet']], t.internals, T('internals')),
     choice('Exhaust', [['stock', 'Stock'], ['sport', 'Sport'], ['race', 'Race']], t.exhaust, T('exhaust', true)),
+    choice('Exhaust tips', [['hidden', 'Hidden'], ['single', 'Single'], ['dual', 'Dual'], ['quad', 'Quad'], ['centre', 'Centre'], ['side', 'Side']], c.tip, C('tip'), 'grid three'),
     h('h2', {}, 'Fuel'),
     choice('Fuel', [['p95', '95'], ['p98', '98'], ['e85', 'E85'], ['race', 'Race']], t.fuel, T('fuel')),
     slider('Injectors', t.injector, 200, 2500, 50, (v) => v + ' cc/min', T('injector')),
-    h('h2', {}, 'Wheels and stance'),
-    slider('Rim size', c.rim, 15, 20, 1, (v) => v + ' inch', C('rim')), slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish')),
-    slider('Lowered', c.ride, 0, 80, 5, (v) => v + ' mm', C('ride')),
-    choice('Tyres', [['street', 'Street'], ['semi', 'Semi-slick'], ['slick', 'Slick']], t.tyre, T('tyre')), choice('Brakes', [['stock', 'Stock'], ['sport', 'Sport'], ['race', 'Race']], c.brake, C('brake')),
-    slider('Weight with driver', t.mass, 900, 2000, 10, (v) => v + ' kg', T('mass')),
-    h('h2', {}, 'Body'),
-    choice('Body kit', [['stock', 'Stock'], ['street', 'Street'], ['race', 'Race']], b.kit, B('kit')), choice('Wing', [['none', 'None'], ['lip', 'Lip'], ['street', 'Street'], ['gt', 'GT']], b.wing, B('wing')),
-    choice('Hood', [['smooth', 'Smooth'], ['vented', 'Vented'], ['scoop', 'Scoop']], b.hood, B('hood')), slider('Wide arches', b.flare, 0, 60, 2, (v) => '+' + v + ' mm', B('flare')),
-    choice('Side graphics', [['1', 'On'], ['0', 'Off']], b.stripes ? 1 : 0, B('stripes')), choice('Roll cage', [['1', 'Fitted'], ['0', 'None']], c.cage ? 1 : 0, C('cage')),
-    h('h2', {}, 'Colours'),
-    swatches('Paint', build.colors.paint, col('paint')), swatches('Graphics', build.colors.paint2, col('paint2')), swatches('Rims', build.colors.rim, col('rim')), swatches('Engine cover', build.colors.cover, col('cover')), swatches('Underglow', build.colors.glow, col('glow')),
-  ]
+    h('h2', {}, 'Drive'),
+    choice('Driven wheels', [['0', 'Rear'], ['1', 'All four']], t.awd ? 1 : 0, (v) => change(() => { t.awd = v === '1' }, 'shape')),
+    slider('Weight with driver', t.mass, 900, 3500, 10, (v) => v + ' kg', T('mass')),
+  ] }
+  function wheels() { return [
+    h('h2', {}, 'Rims'),
+    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['steel', 'Steel']], c.style, C('style')),
+    choice('Rim colour', [['0', 'One colour'], ['1', 'Black behind']], on(c.twoTone), C('twoTone')),
+    slider('Rim size', c.rim, 15, 24, 1, (v) => v + ' inch', C('rim')), slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish')),
+    h('h2', {}, 'Tyres and brakes'),
+    choice('Tyres', [['street', 'Street'], ['semi', 'Semi-slick'], ['slick', 'Slick']], t.tyre, T('tyre')), slider('Bigger tyres', c.bigger, 0, 80, 5, (v) => (v ? `+${v} mm radius` : 'Standard'), C('bigger')),
+    choice('Brakes', [['stock', 'Stock'], ['sport', 'Sport'], ['race', 'Race']], c.brake, C('brake')),
+    h('h2', {}, 'Stance'),
+    slider('Ride height', -c.ride, -80, 150, 5, (v) => (v ? `${v > 0 ? 'Raised' : 'Lowered'} ${Math.abs(v)} mm` : 'Standard'), (v) => C('ride')(-v)),
+    slider('Wheel spacers', c.spacer, 0, 40, 5, (v) => v + ' mm', C('spacer')), slider('Camber', c.camber, 0, 10, 0.5, (v) => `-${v}°`, C('camber')),
+  ] }
+  function body() { return [
+    h('h2', {}, 'Front'),
+    choice('Front opening', [['stock', 'Stock'], ['open', 'Open'], ['mesh', 'Mesh']], b.bumper, B('bumper')), choice('Splitter', LV, b.splitter, B('splitter')), choice('Canards', YN, on(b.canards), B('canards')),
+    choice('Hood', [['smooth', 'Smooth'], ['vented', 'Vented'], ['scoop', 'Scoop'], ['cowl', 'Cowl']], b.hood, B('hood')), choice('Hood material', PC, on(b.hoodCarbon), B('hoodCarbon')), choice('Hood pins', YN, on(b.pins), B('pins')),
+    h('h2', {}, 'Sides'),
+    choice('Side skirts', LV, b.skirts, B('skirts')), slider('Wide arches', b.flare, 0, 80, 2, (v) => '+' + v + ' mm', B('flare')), choice('Bolt-on overfenders', YN, on(b.bolt), B('bolt')), choice('Fender vents', YN, on(b.fenderVents), B('fenderVents')),
+    choice('Mirrors', [['stock', 'Stock'], ['race', 'Race']], b.mirrors, B('mirrors')), choice('Graphics', [['none', 'None'], ['blades', 'Blades'], ['racing', 'Stripes']], b.graphics, B('graphics')),
+    h('h2', {}, 'Rear and roof'),
+    choice('Wing', [['none', 'None'], ['lip', 'Lip'], ['duck', 'Ducktail'], ['street', 'Street'], ['gt', 'GT'], ['swan', 'Swan']], b.wing, B('wing'), 'grid three'), choice('Wing material', PC, on(b.wingCarbon), B('wingCarbon')), choice('Diffuser', LV, b.diffuser, B('diffuser')),
+    choice('On the roof', [['none', 'None'], ['scoop', 'Scoop'], ['fins', 'Fins'], ['rails', 'Rails'], ['rack', 'Rack']], b.roof, B('roof')), choice('Roof material', PC, on(b.roofCarbon), B('roofCarbon')), choice('Rear window louvers', YN, on(b.louvers), B('louvers')),
+    h('h2', {}, 'Lights'),
+    choice('Headlamps', [['twin', 'Twin'], ['led', 'LED'], ['round', 'Round']], b.heads, B('heads')), choice('Tail lamps', [['round', 'Round'], ['bar', 'Light bar']], b.tails, B('tails')), choice('Fog lamps', YN, on(b.fogs), B('fogs')), choice('Smoked lamps', YN, on(build.look.smoke), (v) => LK('smoke')(v === '1')),
+  ] }
+  function trail() { return [
+    h('h2', {}, 'Off-road'),
+    slider('Lift kit', Math.max(0, -c.ride), 0, 150, 5, (v) => (v ? `+${v} mm` : 'Standard'), (v) => C('ride')(-v)), slider('Bigger tyres', c.bigger, 0, 80, 5, (v) => (v ? `+${v} mm radius` : 'Standard'), C('bigger')),
+    choice('Front bar', [['none', 'None'], ['bull', 'Bull bar'], ['winch', 'Winch']], b.bar, B('bar')), choice('Side steps', [['none', 'None'], ['board', 'Board'], ['slider', 'Rock slider']], b.steps, B('steps')),
+    choice('Snorkel', YN, on(b.snorkel), B('snorkel')), choice('Roof light bar', YN, on(b.lightbar), B('lightbar')), choice('On the roof', [['none', 'None'], ['rails', 'Rails'], ['rack', 'Rack']], b.roof, B('roof')),
+    choice('Mud flaps', YN, on(b.flaps), B('flaps')), choice('Tow hook', YN, on(b.hook), B('hook')), choice('Driven wheels', [['0', 'Rear'], ['1', 'All four']], t.awd ? 1 : 0, (v) => change(() => { t.awd = v === '1' }, 'shape')),
+  ] }
+  function cabin() { const right = c.drive === 'file' ? shapeNow().rhd : c.drive === 'right'; return [
+    h('h2', {}, 'Cabin'),
+    choice('Steering wheel side', [['left', 'Left'], ['right', 'Right']], right ? 'right' : 'left', C('drive')),
+    shapeNow().seats > 2 && choice('Rear seats', YN, on(c.rearSeats), C('rearSeats')), choice('Harness belts', YN, on(c.harness), C('harness')), choice('Roll cage', YN, on(c.cage), C('cage')),
+    swatches('Seats', build.colors.leather, col('leather')), swatches('Seat sides', build.colors.accent, col('accent')),
+  ] }
+  function colour() { const text = (k: 'plate' | 'badge', max: number, label: string) => { const i = h('input', { type: 'text', maxlength: max, 'aria-label': label, 'data-key': k, onchange: () => LK(k)(i.value.trim(), k === 'badge') }); i.value = build.look[k]; return [h('div', { class: 'row' }, h('span', { class: 'lab' }, label)), i] }; return [
+    h('h2', {}, 'Paint'),
+    choice('Finish', [['gloss', 'Gloss'], ['metallic', 'Metallic'], ['pearl', 'Pearl'], ['satin', 'Satin'], ['matte', 'Matte'], ['chrome', 'Chrome']], build.look.finish, LK('finish'), 'grid three'),
+    swatches('Paint', build.colors.paint, col('paint')), swatches('Graphics', build.colors.paint2, col('paint2')), swatches('Rims', build.colors.rim, col('rim')), swatches('Brake calipers', build.colors.caliper, col('caliper')),
+    choice('Window tint', [['0', 'Clear'], ['1', 'Light'], ['2', 'Dark'], ['3', 'Limo']], build.look.tint, (v) => LK('tint')(+v)),
+    swatches('Engine cover', build.colors.cover, col('cover')), swatches('Underglow', build.colors.glow, col('glow')),
+    h('h2', {}, 'Plate and lettering'), text('plate', 10, 'Number plate'), text('badge', 14, 'Rear lettering'),
+  ] }
 }
 
 // ---- map screen
@@ -470,7 +603,15 @@ async function doExport(kind: 'glb' | 'stl' | 'obj') {
 }
 async function openFile(f: File) {
   if (/\.json$/i.test(f.name)) {
-    try { const b = parse(await f.text()); change(() => { build = b }, 'shape'); imported = null; toast(`Opened ${b.name}.`) } catch (e) { toast(e instanceof SyntaxError ? 'This file is damaged and could not be read.' : (e as Error).message) }
+    try {
+      const j = JSON.parse(await f.text())
+      if (j?.type === 'boostline-car') {
+        const s = parseShape(j), mine = store.cars().filter((c) => c.name !== s.name)
+        const kept = store.setCars([...mine, s]); pickCar(s)
+        if (!kept) toast('The car is loaded, but there is no room to keep it in your list.')
+        return
+      }
+      const b = parse(JSON.stringify(j)); change(() => { build = b }, 'shape'); imported = null; toast(`Opened ${b.name}.`) } catch (e) { toast(e instanceof SyntaxError ? 'This file is damaged and could not be read.' : (e as Error).message) }
     return
   }
   busy.textContent = 'Opening model'; busy.hidden = false
@@ -503,11 +644,12 @@ function filesPanel() {
       go('car'); wantSelect = id
     } }, l))),
     h('h2', {}, 'Open'),
-    btn('Open a 3D model or build', () => { picker.click() }, 'full'), h('p', {}, 'Opens .glb, .obj and .stl models, and .json builds from your other devices.'),
+    btn('Open a 3D model or build', () => { picker.click() }, 'full'), h('p', {}, 'Opens car files and builds (.json), and .glb, .obj and .stl models.'),
     h('h2', {}, 'Export what is on screen'),
     h('div', { class: 'btns' }, btn('GLB, for Blender', () => doExport('glb')), btn('OBJ', () => doExport('obj'))),
     choice('STL size', [['1', 'Full'], ['10', '1:10'], ['18', '1:18'], ['24', '1:24'], ['43', '1:43']], stlScale, (v) => { stlScale = +v; draw() }),
     btn('STL, for 3D printing', () => doExport('stl'), 'full'), h('p', {}, 'For printing, show only one part first. Solid parts print best; body panels are thin sheets that need thickening.'),
+    btn('Save this car as a file', saveCar, 'full'), h('p', {}, 'A car file holds the body, engine, parts, colours and reshaping. Anyone with Boostline can load it.'),
     btn('Share this build as a file', async () => { try { toast(`Saved to ${await save(build.name.replace(/[^\w-]+/g, '-') + '.json', 'application/json', JSON.stringify(build))}.`) } catch (e) { toast((e as Error).message) } }, 'full'),
   ]
 }
@@ -534,12 +676,12 @@ addEventListener('keydown', (e) => {
   if (/^[1-6]$/.test(e.key)) go(MODES[+e.key - 1][0])
   if (e.key === 's' && !e.repeat) toggleEngine()
   if (e.key === 'r' && !e.repeat && engineOn) press(1)
-  if (e.key === 'Escape' && view.selected) select(null)
+  if (e.key === 'Escape') { if (tracing) { endTrace(); draw() } else if (view.selected) select(null) }
 })
 addEventListener('keyup', (e) => e.key === 'r' && press(0))
 document.addEventListener('visibilitychange', () => { if (document.hidden && engineOn) toggleEngine(), sound.set(0, 0, 0) })
 /** Android back button: step out one level, and tell the app when there is nothing left to close. */
-;(window as any).boostBack = () => { if (view.selected) { select(null); return true } if (mode !== 'car') { go('car'); return true } return false }
+;(window as any).boostBack = () => { if (tracing) { endTrace(); draw(); return true } if (view.selected) { select(null); return true } if (mode !== 'car') { go('car'); return true } return false }
 
 // a tap selects, a drag turns
 let down: [number, number, number] | null = null
@@ -548,17 +690,21 @@ canvas.addEventListener('pointerup', (e) => {
   if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return
   if (mode === 'map') { const c = maps.pick(e.clientX, e.clientY); if (c) { cell = c; showMap(); draw() } return }
   if (mode === 'files') go('car')
-  select(view.pick(e.clientX, e.clientY))
+  const was = view.selected, p = view.pick(e.clientX, e.clientY)
+  if (p && p === was && editTool === 'd') return startBend()
+  select(p)
 })
 stage.addEventListener('dragover', (e) => e.preventDefault())
 stage.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f) })
 
-const resize = () => { view.resize(); if (mode === 'map') maps.frameUp(stage.clientWidth / Math.max(1, stage.clientHeight)); if (mode === 'dyno') drawDyno() }
+const resize = () => { view.resize(); if (tracing) trace.draw(); if (mode === 'map') maps.frameUp(stage.clientWidth / Math.max(1, stage.clientHeight)); if (mode === 'dyno') drawDyno() }
 new ResizeObserver(resize).observe(stage)
 
-let last = performance.now(), calloutKey = ''
+let last = performance.now(), calloutKey = '', slow = 0
 function loop(now: number) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now
+  const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now
+  // a phone that cannot keep up loses the floor reflection first
+  if (view.rich && richPref === null && busy.hidden && !canvas.hidden) { slow = view.dirty && raw > 0.055 && raw < 1 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 25) { view.rich = false; view.refresh(); if (mode === 'car') draw() } }
   if (wantSelect && busy.hidden) { const p = view.parts.find((x) => x.id === wantSelect); wantSelect = null; if (p) { select(p); view.focus(p) } }
   const t = build.tune
   if (sweep) {
@@ -604,4 +750,4 @@ function label() {
 void sprint; void knockLimit; void FUELS
 view.resize(); simulate(); rebuild(); go('car', true)
 requestAnimationFrame(loop)
-;(window as any).boostline = { view, maps, get build() { return build }, get rpm() { return rpm }, openFile }
+;(window as any).boostline = { view, maps, get build() { return build }, get rpm() { return rpm }, openFile, trace, reload: () => apply("shape") }

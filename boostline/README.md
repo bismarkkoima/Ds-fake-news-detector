@@ -2,9 +2,9 @@
 
 A 3D car and engine builder that looks like an old in-dash tuning screen. One offline app for Android and Windows.
 
-- **Car**: a full 3D coupe with about 180 named parts in 14 systems. Tap a part to see what it does, then move, turn, scale, colour, hide or copy it. Paint, mesh, wire and x-ray views, and a slider that pulls the car apart.
+- **Car**: three built-in cars, plus any car file you load. About 180 named parts in 14 systems. Tap a part to see what it does, then move, turn, scale, reshape, colour, hide or copy it. Paint, mesh, wire and x-ray views, and a slider that pulls the car apart.
 - **Engine**: 10 layouts from inline 3 to V12 and flat 6. Set bore and stroke and the engine rebuilds. Pistons, rods, cams and valves move in the real firing order.
-- **Tune**: turbos, blower, nitrous, cams, internals, fuel, body kit, wings, wheels, stance and colours.
+- **Tune**: turbos, blower, nitrous, cams, internals, fuel, wheels, stance, body kits, off-road gear, cabin, paint finishes and colours.
 - **Map**: fuel and spark tables as a 3D block chart you can edit, with the knock limit drawn beside them.
 - **Dyno**: power and torque curves, 0 to 100, quarter mile, and warnings when a setup would break the engine.
 - **Files**: save builds, add your own shapes, open `.glb`, `.obj` and `.stl` models, export `.glb`, `.obj` and `.stl`.
@@ -13,12 +13,20 @@ Keys on PC: 1 to 6 change screen, S starts the engine, hold R to rev, Ctrl+Z und
 
 The power figures are estimates for comparing builds, not tuning advice for a real car.
 
+## Car files
+
+A car is a small `.json` file, separate from the app. `cars/Lexus-LX-2025.json` is the first one. Press **Load a car file** on the
+Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
+save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
+
+The Lexus is shaped by eye from photos to its listed size. It is not made from factory data and carries no logos.
+
 ## Build
 
     npm install
     npm run build        # dist/index.html, the whole app in one file
     npm test             # engine, tuning and geometry checks
-    node tests/browser.cjs all        # end-to-end checks (needs Playwright)
+    node tests/browser.cjs all        # end-to-end checks (needs Playwright); or one of layout, parts, tuning, files, cars
 
 **Android** (10 or later, no internet permission):
 
@@ -32,5 +40,5 @@ Without `android/keystore.properties` the APK is signed with the building machin
 
 ## Layout
 
-`src/engine.ts`, `src/chassis.ts` and `src/body.ts` build the geometry from settings. `src/layouts.ts` holds firing orders and piston
+`src/engine.ts`, `src/chassis.ts` and `src/body.ts` build the geometry from settings and a car file (`src/shape.ts`). `src/trace.ts` is the photo tracing screen. `src/layouts.ts` holds firing orders and piston
 motion, `src/sim.ts` the power model, `src/view.ts` the renderer, `src/main.ts` the screens.

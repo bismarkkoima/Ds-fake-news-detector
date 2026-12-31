@@ -116,3 +116,6 @@ input::placeholder { color: var(--dim); }
   .keys { padding: 5px 8px 6px; } .keys button { min-height: 36px; font-size: 9px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.seg.tabs, .seg.three { grid-template-columns: repeat(3, 1fr); } .seg.tabs { margin: 10px 0 4px; }
+.sys button[aria-current=true] { color: var(--phos); }

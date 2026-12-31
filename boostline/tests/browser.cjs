@@ -1,5 +1,5 @@
-// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|all] [screenshot folder]
-// The four sections do not depend on each other and can run at the same time.
+// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|cars|all] [screenshot folder]
+// The five sections do not depend on each other and can run at the same time.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
@@ -79,14 +79,49 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
       console.log(ext, (fs.statSync(f).size / 1e6).toFixed(1), 'MB')
     }
     for (const ext of ['glb', 'obj', 'stl']) {
-      await p.locator('.file').setInputFiles(path.join(dir, 'x.' + ext)); await p.waitForFunction((e) => document.querySelector('h1').textContent === 'x.' + e, ext); await p.ready()
+      await p.locator('.file').first().setInputFiles(path.join(dir, 'x.' + ext)); await p.waitForFunction((e) => document.querySelector('h1').textContent === 'x.' + e, ext); await p.ready()
       const n = await p.evaluate(() => boostline.view.stats()); assert.ok(n.tri > 1e5, ext + ' reopens'); if (ext === 'glb') await p.shot('import')
       await p.button('Close this model and go back to my car').click(); await p.ready()
     }
     await p.key('Files'); await p.button('Start a new build').click(); await p.ready(); assert.equal(await p.evaluate(() => boostline.build.tune.layout), 'I6')
-    await p.locator('.file').setInputFiles(path.join(dir, 'x.json')); await p.waitForFunction(() => boostline.build.tune.layout === 'V8'); await p.ready()
-    fs.writeFileSync(path.join(dir, 'bad.obj'), 'hello'); await p.locator('.file').setInputFiles(path.join(dir, 'bad.obj')); await p.locator('.toast', { hasText: 'No 3D shapes' }).waitFor()
+    await p.locator('.file').first().setInputFiles(path.join(dir, 'x.json')); await p.waitForFunction(() => boostline.build.tune.layout === 'V8'); await p.ready()
+    fs.writeFileSync(path.join(dir, 'bad.obj'), 'hello'); await p.locator('.file').first().setInputFiles(path.join(dir, 'bad.obj')); await p.locator('.toast', { hasText: 'No 3D shapes' }).waitFor()
     await p.reload(); await p.waitForFunction(() => boostline?.view.parts.length > 100); assert.equal(await p.evaluate(() => boostline.build.tune.layout), 'V8', 'the build survives a restart')
+    await p.context().close()
+  }
+  if (want('cars')) {
+    const p = await open('cars', 1366, 768, false), lx = path.resolve(__dirname, '../cars/Lexus-LX-2025.json'), g = () => p.evaluate(() => boostline.build)
+    const settle = async () => { await p.waitForTimeout(150); await p.ready() }
+    await p.locator('.file').first().setInputFiles(lx); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('Lexus')); await settle(); await p.shot('lexus')
+    assert.equal(await p.evaluate(() => boostline.view.parts.some((q) => q.id === 'door-rear-r')), true)
+    // aftermarket parts go on it
+    await p.key('Tune'); await p.button('Off-road').click(); await p.button('Winch').click(); await settle(); await p.slide('Lift kit', 100); await settle(); await p.shot('offroad')
+    assert.equal(await p.evaluate(() => boostline.view.parts.some((q) => q.id === 'winch-bar')), true); assert.equal((await g()).chassis.ride, -100)
+    for (const t of ['Wheels', 'Body', 'Cabin', 'Colour', 'Power']) { await p.button(t).click(); await p.fits(t); await p.shot('tab-' + t.toLowerCase()) }
+    // pull the metal of a door outwards, on both sides
+    await p.key('Car'); await p.evaluate(() => boostline.view.look([0, 1, 5], [0, 0.95, 0], true)); await p.waitForTimeout(400)
+    const box = await p.locator('.stage canvas').first().boundingBox(), x = box.x + box.width * 0.56, y = box.y + box.height * 0.53
+    await p.mouse.click(x, y); await p.button('Reshape').click(); await p.mouse.click(x, y)
+    const id = await p.evaluate(() => boostline.view.selected.id); assert.match(id, /^door/)
+    const wide = () => p.evaluate((id) => { const q = boostline.view.parts.find((x) => x.id === id).meshes[0].geometry.attributes.position; let m = 0; for (let i = 0; i < q.count; i++) m = Math.max(m, Math.abs(q.getZ(i))); return m }, id)
+    const w0 = await wide(); await p.slide('Pull out or push in', 120); await p.waitForTimeout(200); await p.shot('reshape')
+    assert.ok((await wide()) > w0 + 0.08, 'the door bulges'); assert.ok((await g()).edits[id.replace(/-r$/, '-l')].d.length === 1, 'and so does the other one')
+    // save the finished car as a file, start over, load it back
+    await p.key('Files'); const [d] = await Promise.all([p.waitForEvent('download'), p.button('Save this car as a file').click()])
+    const f = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'boostline-')), 'mine.json'); await d.saveAs(f)
+    await p.button('Start a new build').click(); await settle(); assert.equal((await g()).car, null)
+    await p.locator('.file').first().setInputFiles(f); await p.waitForFunction(() => !!boostline.build.car); await settle()
+    assert.equal((await g()).body.bar, 'winch'); assert.ok((await g()).edits[id].d.length); assert.ok((await wide()) > w0 + 0.08)
+    // trace a shape over a photo
+    await p.key('Car'); await p.button('Edit body shape').click(); await p.locator('input[accept="image/*"]').setInputFiles(path.resolve(__dirname, '../desktop/icon.png')); await p.locator('[data-key="Photo size"]').waitFor(); await p.fits('trace'); await p.shot('trace')
+    const roof = await p.evaluate(() => { const t = boostline.trace, c = t.canvas.getBoundingClientRect(), v = t.view(), q = t.grips()[t.shape.shoulder.length + 6]; return [c.left + v.ox + q.x * v.k, c.top + v.oy - q.y * v.k] }), h0 = await p.evaluate(() => Math.max(...boostline.build.car.roof.map((q) => q[1])))
+    await p.mouse.move(...roof); await p.mouse.down(); await p.mouse.move(roof[0], roof[1] - 30, { steps: 4 }); await p.mouse.up(); await settle()
+    assert.ok((await p.evaluate(() => Math.max(...boostline.build.car.roof.map((q) => q[1])))) > h0 + 0.05, 'dragging a dot raises the roof')
+    await p.button('Show the car in 3D').click(); await p.shot('traced')
+    // switching cars, and a file that is not a car
+    await p.button('Choose another car').click(); await p.button('Hot hatch').click(); await settle(); assert.equal((await g()).car.name, 'Hot hatch'); await p.shot('hatch')
+    await p.button('Four-door sedan').click(); await settle(); await p.shot('sedan')
+    fs.writeFileSync(f, '{"hello":1}'); await p.locator('.file').first().setInputFiles(f); await p.locator('.toast', { hasText: 'not a Boostline' }).waitFor()
     await p.context().close()
   }
   assert.deepEqual(errors, [])

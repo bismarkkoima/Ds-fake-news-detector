@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import { LAYOUTS, LayoutId, cylinders, exhaustLift, intakeLift, pinHeight, strokeName } from '../src/layouts'
 import { Tune, at, autoTune, boostAt, check, displacement, dyno, sprint } from '../src/sim'
 import { buildCar } from '../src/car'
+import { PARTS, buildFor, carFile, fresh, parse } from '../src/state'
+import { BUILTIN, CarShape, parseShape } from '../src/shape'
+import { readdirSync, readFileSync } from 'node:fs'
 
 const base: Tune = { layout: 'I6', bore: 86, stroke: 86, cr: 10, redline: 7000, cam: 0, headwork: 0, internals: 0, induction: 'na', boost: 0, turboSize: 0.4, intercooler: 1, injector: 440, fuel: 'p98', exhaust: 'stock', nitrous: 0, mass: 1500, tyre: 'street' }
 const turbo: Tune = { ...base, cr: 8.5, induction: 'turbo', boost: 0.8, injector: 650, internals: 1 }
@@ -65,7 +68,7 @@ test('sprint times make sense', () => {
 })
 test('every engine builds with clean geometry', () => {
   for (const layout of Object.keys(LAYOUTS) as LayoutId[]) for (const induction of ['na', 'turbo', 'twin', 'super'] as const) {
-    const c = buildCar({ body: { flare: 0, wing: 'gt', kit: 'race', hood: 'scoop', stripes: true }, chassis: { rim: 18, spokes: 5, dish: 20, ride: 20, brake: 'race', exhaust: 'race', nitrous: 150, cage: true }, engine: { layout, bore: 95, stroke: 90, induction, turboSize: 0.5, nitrous: 150, cover: '' }, detail: 0.4 })
+    const c = buildCar({ body: { ...fresh().body, wing: 'gt', hood: 'scoop' }, chassis: { ...(fresh().chassis as any), exhaust: 'race', nitrous: 150, awd: true }, engine: { layout, bore: 95, stroke: 90, induction, turboSize: 0.5, nitrous: 150, cover: '' }, detail: 0.4 })
     c.update(123, 0, 0)
     assert.equal(new Set(c.kit.parts.map((p) => p.id)).size, c.kit.parts.length, `duplicate id in ${layout}`)
     for (const p of c.kit.parts) for (const m of p.meshes) {
@@ -74,4 +77,48 @@ test('every engine builds with clean geometry', () => {
       assert.ok(m.geometry.attributes.normal.array.every(Number.isFinite), `normals ${p.id}`)
     }
   }
+})
+
+const files = readdirSync('cars').map((f) => parseShape(JSON.parse(readFileSync('cars/' + f, 'utf8'))))
+const make = (b: ReturnType<typeof fresh>, car: CarShape, detail = 0.4) => {
+  const t = b.tune, c = buildCar({ body: b.body, chassis: { ...(b.chassis as any), exhaust: t.exhaust, nitrous: t.nitrous, awd: t.awd }, engine: { layout: t.layout, bore: t.bore, stroke: t.stroke, induction: t.induction, turboSize: t.turboSize, nitrous: t.nitrous, cover: '' }, detail, car })
+  assert.equal(new Set(c.kit.parts.map((p) => p.id)).size, c.kit.parts.length, 'part ids are unique')
+  for (const p of c.kit.parts) for (const m of p.meshes) for (const k of ['position', 'normal']) assert.ok(m.geometry.attributes[k].array.length && m.geometry.attributes[k].array.every(Number.isFinite), `${car.name}: ${k} of ${p.id}`)
+  return c
+}
+test('every car takes every part', () => {
+  for (const car of [...BUILTIN, ...files]) {
+    const n = Math.max(...Object.values(PARTS).map((v) => v.length))
+    for (let i = 0; i < n; i++) { // each pass fits the next choice of every part, so all choices are seen
+      const b = buildFor(car)
+      for (const [k, v] of Object.entries(PARTS)) { const [g, key] = k.split('.'); (b as any)[g][key] = v[i % v.length] }
+      for (const [k, v] of Object.entries(b.body)) if (typeof v === 'boolean') (b.body as any)[k] = i % 2 === 0
+      Object.assign(b.chassis, { harness: i % 2 === 0, cage: i % 2 === 0, bigger: i * 13, ride: i % 2 ? 80 : -150, spacer: 40, camber: 10, rim: [15, 24][i % 2] })
+      make(b, car)
+    }
+  }
+})
+test('the Lexus has the size on its data sheet', () => {
+  const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car)
+  const c = make(b, car, 1); c.kit.parts.forEach((p) => { p.group.position.copy(p.home); p.group.updateMatrixWorld(true) })
+  const lo = [9, 9, 9], hi = [-9, -9, -9]
+  for (const p of c.kit.parts) if (/^(bumper|tail$|tailgate|door|quarter|fender|nose|roof$)/.test(p.id)) for (const m of p.meshes) {
+    const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i++) for (const [k, v] of [a.getX(i) + p.home.x, a.getY(i) + p.home.y, a.getZ(i) + p.home.z].entries()) { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v) }
+  }
+  assert.ok(Math.abs(hi[0] - lo[0] - 5.1) < 0.06, `length ${hi[0] - lo[0]}`); assert.ok(Math.abs(hi[2] - lo[2] - 1.99) < 0.09, `width ${hi[2] - lo[2]}`); assert.ok(Math.abs(hi[1] - 1.89) < 0.04, `height ${hi[1]}`)
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 420 && p < 490, `power ${p}`); assert.ok(s.to100 > 5.3 && s.to100 < 7.6, `0-100 ${s.to100}`)
+})
+test('a car file survives being saved and loaded, and bad ones cannot break the app', () => {
+  const b = buildFor(files[0]); b.colors.paint = '#123456'; b.edits = { 'door-r': { d: [{ c: [0, 0.8, 0.9], n: [0, 0, 1], r: 0.3, v: [0.05, 0, 0, 0] }] } }
+  const again = buildFor(parseShape(JSON.parse(JSON.stringify(carFile(b, b.car)))))
+  assert.deepEqual(again.car.roof, b.car.roof); assert.equal(again.colors.paint, '#123456'); assert.deepEqual(again.edits, b.edits); assert.deepEqual(again.body, b.body)
+  assert.deepEqual(parse(JSON.stringify(b)).car, b.car)
+  assert.throws(() => parseShape({ type: 'something' })); assert.throws(() => parseShape(null))
+  const bad = parseShape({ type: 'boostline-car', v: 1, front: 1e9, rear: 'x', width: -4, tyre: 9, axleF: 0, doorF: 99, doorR: 99, shoulder: [[0, null]], roof: 'no', trims: [{ at: 'moon' }, null, { at: 'front', kind: 'panel', mat: 'paint', pts: [[0, 0]] }], setup: { tune: { bore: 9999, layout: 'W99' }, body: { wing: 'zzz' }, edits: { x: { p: ['a'], d: [{}] }, y: null } } })
+  make(buildFor(bad), bad)
+})
+test('builds saved by version 1.0 still open', () => {
+  const f = fresh() as any, b = parse(JSON.stringify({ v: 1, name: 'Old', tune: f.tune, body: { flare: 10, wing: 'gt', kit: 'race', hood: 'scoop', stripes: false }, chassis: { rim: 18, spokes: 5, dish: 25, ride: 25, brake: 'race', cage: true }, colors: f.colors, edits: {}, shapes: [], copies: [] }))
+  assert.equal(b.body.splitter, 'race'); assert.equal(b.body.canards, true); assert.equal(b.body.graphics, 'none'); assert.equal(b.body.wing, 'gt'); assert.equal(b.car, null)
 })

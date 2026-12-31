@@ -16,6 +16,8 @@ export interface Tune {
   nitrous: number     // hp shot
   mass: number        // kg with driver
   tyre: 'street' | 'semi' | 'slick'
+  drag?: number       // drag area, square metres
+  awd?: boolean
 }
 export const RPM = [1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000]
 export const LOAD = [0, 14, 29, 43, 57, 71, 86, 100] // percent
@@ -136,11 +138,11 @@ export function check(t: Tune, m: Maps, run = dyno(t, m)): Warning[] {
 export interface Sprint { to100: number | null; quarter: number; trap: number; top: number }
 /** Launches the car on paper: grip, gearing, drag. */
 export function sprint(t: Tune, m: Maps): Sprint {
-  const run = dyno(t, m, 100), ratios = [3.55, 2.1, 1.45, 1.08, 0.84, 0.68], R = 0.325
+  const run = dyno(t, m, 100), ratios = [3.55, 2.1, 1.45, 1.08, 0.84, 0.68], R = 0.325, area = t.drag ?? 0.66
   const grip = { street: 0.92, semi: 1.12, slick: 1.35 }[t.tyre]
   const peak = Math.max(...run.map((p) => p.power))
   // axle ratio picked so sixth tops out near the speed the power can hold
-  const vmax = Math.cbrt((peak * HP * 0.85) / (0.5 * 1.2 * 0.66))
+  const vmax = Math.cbrt((peak * HP * 0.85) / (0.5 * 1.2 * area))
   const axle = clamp(((t.redline * Math.PI) / 30) * R / (vmax * 1.03) / ratios[5], 2.6, 5.4)
   const tq = (r: number) => { const i = clamp((r - 1500) / 100, 0, run.length - 1), k = Math.min(run.length - 2, Math.floor(i)); return run[k].torque + (run[k + 1].torque - run[k].torque) * (i - k) }
   let v = 0, x = 0, s = 0, g = 0, shift = 0, to100: number | null = null, quarter = 0, trap = 0, top = 0
@@ -152,8 +154,8 @@ export function sprint(t: Tune, m: Maps): Sprint {
     shift -= dt
     const load = t.mass * 9.81 * 0.53
     let F = drive
-    for (let i = 0; i < 3; i++) F = Math.min(drive, grip * (load + (t.mass * 0.48 * (F / t.mass)) / 2.55))
-    const a = (F - 0.5 * 1.2 * 0.66 * v * v - 0.013 * t.mass * 9.81) / t.mass
+    for (let i = 0; i < 3; i++) F = Math.min(drive, grip * (t.awd ? t.mass * 9.81 * 0.97 : load + (t.mass * 0.48 * (F / t.mass)) / 2.55))
+    const a = (F - 0.5 * 1.2 * area * v * v - 0.013 * t.mass * 9.81) / t.mass
     v = Math.max(0, v + a * dt); x += v * dt; s += dt
     if (to100 === null && v >= 27.78) to100 = s
     if (!quarter && x >= 402.3) { quarter = s; trap = v * 3.6 }
