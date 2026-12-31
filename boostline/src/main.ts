@@ -576,7 +576,7 @@ function drawDyno() {
   const stepV = max > 1200 ? 200 : max > 500 ? 100 : 50
   for (let v = 0; v <= max; v += stepV) { g.strokeStyle = v ? '#0f2c3a' : '#3d7f9c'; g.beginPath(); g.moveTo(L, Y(v)); g.lineTo(W - R, Y(v)); g.stroke(); g.fillStyle = '#7fa3b0'; g.textAlign = 'right'; g.fillText(String(v), L - 8, Y(v) + 5) }
   g.textAlign = 'center'
-  for (let r = 1000; r <= red; r += 1000) { g.strokeStyle = '#0f2c3a'; g.beginPath(); g.moveTo(X(r), T); g.lineTo(X(r), H - B); g.stroke(); g.fillText(r / 1000 + 'k', X(r), H - 12) }
+  for (let r = 1000; r <= red; r += 1000) { g.strokeStyle = '#0f2c3a'; g.beginPath(); g.moveTo(X(r), T); g.lineTo(X(r), H - B); g.stroke(); g.fillText(r / 1000 + 'k', X(r), H - B + 22) }
   const path = (list: Point[], k: 'power' | 'torque', c: string, w: number) => { g.strokeStyle = c; g.lineWidth = w; g.lineJoin = 'round'; g.beginPath(); list.forEach((p, i) => (i ? g.lineTo(X(p.rpm), Y(p[k])) : g.moveTo(X(p.rpm), Y(p[k])))); g.stroke() }
   path(lastRun, 'power', '#2c6a3e', 1.5); path(lastRun, 'torque', '#6b5220', 1.5)
   path(pts, 'torque', '#ffb238', 2.5); path(pts, 'power', '#6dff8d', 3)
