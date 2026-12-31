@@ -2,7 +2,7 @@
 
 A 3D car and engine builder that looks like an old in-dash tuning screen. One offline app for Android and Windows.
 
-- **Car**: three built-in cars, plus any car file you load. About 180 named parts in 14 systems. Tap a part to see what it does, then move, turn, scale, reshape, colour, hide or copy it. Paint, mesh, wire and x-ray views, and a slider that pulls the car apart.
+- **Car**: three built-in cars, plus any car file you load. About 180 to 220 named parts in 14 systems. Tap a part to see what it does, then move, turn, scale, reshape, colour, hide or copy it. Paint, mesh, wire and x-ray views, and a slider that pulls the car apart.
 - **Engine**: 10 layouts from inline 3 to V12 and flat 6. Set bore and stroke and the engine rebuilds. Pistons, rods, cams and valves move in the real firing order.
 - **Tune**: turbos, blower, nitrous, cams, internals, fuel, wheels, stance, body kits, off-road gear, cabin, paint finishes and colours.
 - **Map**: fuel and spark tables as a 3D block chart you can edit, with the knock limit drawn beside them.
@@ -19,7 +19,9 @@ A car is a small `.json` file, separate from the app. `cars/Lexus-LX-2025.json` 
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
-The Lexus is shaped by eye from photos to its listed size. It is not made from factory data and carries no logos.
+The Lexus is traced from four photos whose camera positions were worked out first, so its lines land on the photos, and it is built to its
+listed size. Nose, bumpers, lamps, grille and spoilers are separate traced panels (`sheets` in the car file). It is not made from factory
+data, details the photos do not show are guesses, and it carries no logos.
 
 ## Build
 

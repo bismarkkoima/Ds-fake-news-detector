@@ -361,7 +361,7 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     return range(0, L[200], n).map((d) => { let i = 0; while (i < 199 && L[i + 1] < d) i++; return lerp(xs[i], xs[i + 1], clamp((d - L[i]) / (L[i + 1] - L[i] || 1), 0, 1)) })
   }
   const cx = along(CAN0 - 0.05, CAN1 + (tg ? 0.012 : 0.04), N(56))
-  const rails = panel(cabin, cx, range(rail0, rail1, 4), 0)
+  const rails = panel(cabin, cx, C.layered ? [rail0 - 0.014, ...range(rail0, rail1, 4)] : range(rail0, rail1, 4), 0) // laps under the pillar, so no crack shows between them
   const sills = panel(cabin, cx, [0, lo, 0.05], 0)
   const post = (x: number) => panel(cabin, range(x + 0.05, x - 0.05, 3), range(lo, rail0, N(9)), 0.012, 1)
   const posts = four ? [C.doorM, doorR + 0.02] : [doorR + 0.07]
