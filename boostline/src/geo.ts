@@ -144,6 +144,13 @@ export const mirrorZ = (g: G): G => {
   return c
 }
 export const pair = (g: G): G => merge([g, mirrorZ(g)])
+/** Turns a skin inside out, so it faces the other way. */
+export const faceAway = (g: G): G => {
+  const c = g.index ? g.toNonIndexed() : g.clone(), n = c.attributes.normal
+  for (const a of Object.values(c.attributes) as THREE.BufferAttribute[]) for (let i = 0; i < a.count; i += 3) for (let k = 0; k < a.itemSize; k++) { const v = a.getComponent(i, k); a.setComponent(i, k, a.getComponent(i + 1, k)); a.setComponent(i + 1, k, v) }
+  for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
+  return c
+}
 
 export const box = (w: number, h: number, d: number, r = 0.006): G =>
   new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01))
@@ -237,5 +244,113 @@ export function belt(pulleys: [number, number, number][], x: number, width: numb
   const g = plate(s, width)
   g.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 1, 0), new THREE.Vector3(-1, 0, 0)))
   g.translate(x, 0, 0)
+  return g
+}
+
+export type Line = [number, number][]
+/** Moves every corner of a closed outline inwards by d metres, measured on the surface. Points on the centre line stay on it. */
+export function shrinkBy(f: Surface, pts: Line, d: number): Line {
+  const area = pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0), sg = area > 0 ? 1 : -1
+  return pts.map((p, i) => {
+    const e = 1e-3, L = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / (2 * e)
+    const mu = L(f(p[0] + e, p[1]), f(p[0] - e, p[1])) || 1, mv = L(f(p[0], p[1] + e), f(p[0], p[1] - e)) || 1
+    const dir = (a: [number, number], b: [number, number]) => { const x = (b[0] - a[0]) * mu, y = (b[1] - a[1]) * mv, l = Math.hypot(x, y); return l > 1e-7 ? [x / l, y / l] : null }
+    const a = dir(pts[(i + pts.length - 1) % pts.length], p) ?? dir(p, pts[(i + 1) % pts.length])!, b = dir(p, pts[(i + 1) % pts.length]) ?? a
+    const n0 = [-a[1] * sg, a[0] * sg], n1 = [-b[1] * sg, b[0] * sg], m = [n0[0] + n1[0], n0[1] + n1[1]], k = d / Math.max(0.35, (1 + n0[0] * n1[0] + n0[1] * n1[1]))
+    return [Math.abs(p[0]) < 1e-6 ? 0 : p[0] + (m[0] * k) / mu, p[1] + (m[1] * k) / mv] as [number, number]
+  })
+}
+/** Height of a line at x; level beyond its ends. */
+export function alongLine(l: Line, x: number): number { if (x <= l[0][0]) return l[0][1]; for (let i = 1; i < l.length; i++) if (x <= l[i][0]) return lerp(l[i - 1][1], l[i][1], (x - l[i - 1][0]) / (l[i][0] - l[i - 1][0])); return l[l.length - 1][1] }
+/** A panel with an exact outline and any number of openings, laid on a surface. The region is sliced into upright strips at every corner, so all edges stay sharp however coarse the mesh is.
+ *  Normals come from the surface itself, so neighbouring panels shade as one piece. `thick` folds all edges inwards; the mesh also follows `creases`, so folds in the surface stay crisp. */
+export function cutPanel(f: Surface, rings: Line[], o: { du: number; dv: number; lift?: number; thick?: number; flip?: number; walls?: boolean[]; creases?: Line[] }): G {
+  const lift = o.lift ?? 0, flip = o.flip ?? 1, seen = new Map<string, number>(), pos: number[] = [], nor: number[] = [], idx: number[] = []
+  const spot = (u: number, v: number): number => {
+    const key = `${Math.round(u * 1e6)},${Math.round(v * 1e6)}`, had = seen.get(key); if (had !== undefined) return had
+    const p = f(u, v), n = normalAt(f, u, v).multiplyScalar(flip); pos.push(p[0] + n.x * lift, p[1] + n.y * lift, p[2] + n.z * lift); nor.push(n.x, n.y, n.z)
+    seen.set(key, pos.length / 3 - 1); return pos.length / 3 - 1
+  }
+  const edges = rings.flatMap((r) => r.map((p, i) => [p, r[(i + 1) % r.length]] as const)).filter(([a, b]) => Math.abs(a[0] - b[0]) > 1e-7)
+  const all = rings.flat(), end0 = Math.min(...all.map((p) => p[0])), end1 = Math.max(...all.map((p) => p[0])), folds = (o.creases ?? []).filter((l) => l[0][0] < end1 && l[l.length - 1][0] > end0)
+  const marks = [...new Set([...all, ...folds.flat().filter((p) => p[0] > end0 && p[0] < end1)].map((p) => Math.round(p[0] * 1e6) / 1e6))].sort((a, b) => a - b), us: number[] = []
+  marks.forEach((a, i) => { if (!i) return us.push(a); const b = marks[i - 1], n = Math.ceil((a - b) / o.du); for (let k = 1; k <= n; k++) us.push(b + ((a - b) * k) / n) })
+  for (let i = 1; i < us.length; i++) {
+    const a = us[i - 1], b = us[i], m = (a + b) / 2, on = ([p, q]: readonly [[number, number], [number, number]], u: number) => p[1] + ((q[1] - p[1]) * (u - p[0])) / (q[0] - p[0])
+    const cross = edges.filter(([p, q]) => (p[0] < m) !== (q[0] < m)).map((e) => ({ m: on(e, m), a: on(e, a), b: on(e, b) })).sort((x, y) => x.m - y.m)
+    const bends = folds.filter((l) => l[0][0] < b - 1e-7 && l[l.length - 1][0] > a + 1e-7).map((l) => [alongLine(l, a), alongLine(l, b)])
+    for (let k = 0; k + 1 < cross.length; k += 2) {
+      const lo = cross[k], hi = cross[k + 1], y0 = Math.min(lo.a, lo.b), y1 = Math.max(hi.a, hi.b)
+      for (let r = Math.floor(y0 / o.dv + 1e-6); r * o.dv < y1 - 1e-7; r++) {
+        let poly: [number, number][] = [[a, lo.a], [b, lo.b], [b, hi.b], [a, hi.a]]
+        for (const [at, s] of [[r * o.dv, 1], [(r + 1) * o.dv, -1]]) {
+          const out: [number, number][] = []
+          poly.forEach((p, j) => { const q = poly[(j + 1) % poly.length], ip = (p[1] - at) * s >= -1e-9, iq = (q[1] - at) * s >= -1e-9; if (ip) out.push(p); if (ip !== iq) { const t = (at - p[1]) / (q[1] - p[1]); out.push([p[0] + (q[0] - p[0]) * t, at]) } })
+          poly = out
+        }
+        let cells = [poly]
+        for (const [va, vb] of bends) cells = cells.flatMap((c) => {
+          const g = c.map(([u, v]) => v - lerp(va, vb, (u - a) / (b - a)))
+          if (g.every((x) => x > -1e-7) || g.every((x) => x < 1e-7)) return [c]
+          return [1, -1].map((s) => { const out: [number, number][] = []; c.forEach((p, j) => { const k = (j + 1) % c.length, q = c[k], ip = g[j] * s >= 0, iq = g[k] * s >= 0; if (ip) out.push(p); if (ip !== iq) { const t = g[j] / (g[j] - g[k]); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]) } }); return out })
+        })
+        for (const c of cells) {
+          const id = c.map(([u, v]) => spot(u, v)).filter((x, j, l) => x !== l[(j + 1) % l.length])
+          for (let j = 1; j + 1 < id.length; j++) if (id[0] !== id[j] && id[j] !== id[j + 1] && id[0] !== id[j + 1]) idx.push(id[0], id[j], id[j + 1])
+        }
+      }
+    }
+  }
+  // all triangles face the same way as the normals
+  const V = (i: number) => new THREE.Vector3(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2])
+  for (let i = 0; i < idx.length; i += 3) { const a = V(idx[i]), g = V(idx[i + 1]).sub(a).cross(V(idx[i + 2]).sub(a)), k = idx[i] * 3; if (g.x * nor[k] + g.y * nor[k + 1] + g.z * nor[k + 2] < 0) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t } }
+  const make = (p: number[], n: number[], ix: number[]) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); g.setIndex(ix); return g }
+  const out = [make(pos, nor, idx)]
+  if (o.thick) rings.forEach((ring, ri) => {
+    if (o.walls && !o.walls[ri]) return
+    const area = ring.reduce((s, p, i) => { const q = ring[(i + 1) % ring.length]; return s + p[0] * q[1] - q[0] * p[1] }, 0), wp: number[] = [], wn: number[] = [], wi: number[] = []
+    ring.forEach((p, i) => {
+      const q = ring[(i + 1) % ring.length]; if (Math.abs(p[0]) < 1e-6 && Math.abs(q[0]) < 1e-6) return
+      const A = new THREE.Vector3(...f(...p)), B = new THREE.Vector3(...f(...q)), l = A.distanceTo(B); if (l < 1e-6) return
+      const n = Math.max(1, Math.ceil(l / 0.03)), base = wp.length / 3
+      for (let k = 0; k <= n; k++) {
+        const u = lerp(p[0], q[0], k / n), v = lerp(p[1], q[1], k / n), P = new THREE.Vector3(...f(u, v)), N = normalAt(f, u, v).multiplyScalar(flip), T = B.clone().sub(A).normalize()
+        const out = T.cross(N).multiplyScalar(area * (normalAt(f, u, v).dot(N) > 0 ? 1 : -1) > 0 ? 1 : -1).multiplyScalar(ri ? -1 : 1).normalize(), a = P.clone().addScaledVector(N, lift), b = P.clone().addScaledVector(N, lift - o.thick!), top = out.clone().add(N).normalize()
+        wp.push(a.x, a.y, a.z, b.x, b.y, b.z); wn.push(top.x, top.y, top.z, out.x, out.y, out.z)
+        if (k) { const s = base + k * 2, tri = (x: number, y: number, z: number) => { const g = (j: number) => new THREE.Vector3(wp[j * 3], wp[j * 3 + 1], wp[j * 3 + 2]), c = g(y).sub(g(x)).cross(g(z).sub(g(x))); c.dot(out) < 0 ? wi.push(x, z, y) : wi.push(x, y, z) }; tri(s - 2, s, s - 1); tri(s, s + 1, s - 1) }
+      }
+    })
+    if (wi.length) out.push(make(wp, wn, wi))
+  })
+  return merge(out)
+}
+/** Is a point inside a closed outline? */
+export const within = (r: Line, u: number, v: number) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > v !== r[j][1] > v && u < ((r[j][0] - r[i][0]) * (v - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c }
+/** Thin bars laid on a surface and cut off at the edge of an outline: each bar is a run of points. */
+export function lattice(f: Surface, ring: Line, runs: Line[], w: number, deep: number, lift: number, flip = 1): G {
+  const pos: number[] = [], idx: number[] = []
+  for (const run of runs) {
+    const pts: ([number, number] | null)[] = []
+    run.slice(1).forEach((b, i) => { const a = run[i], n = Math.max(2, Math.ceil(Math.hypot((b[0] - a[0]) * 1.4, b[1] - a[1]) / 0.004)); for (let k = i ? 1 : 0; k <= n; k++) { const u = lerp(a[0], b[0], k / n), v = lerp(a[1], b[1], k / n); pts.push(within(ring, u, v) ? (k % n ? (k === 1 || k === n - 1 ? [u, v] : [u, v]) : [u, v]) : null) } })
+    let cur: [number, number][] = []; const parts: [number, number][][] = []
+    for (const p of [...pts, null]) if (p) cur.push(p); else { if (cur.length > 1) parts.push(cur); cur = [] }
+    for (const c of parts) {
+      // keep only the corners: points where the direction changes
+      const keep = c.filter((p, i) => { if (!i || i === c.length - 1) return true; const a = c[i - 1], b = c[i + 1]; return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 1e-9 || i % 12 === 0 })
+      const base = pos.length / 3
+      keep.forEach((p, i) => {
+        const P = new THREE.Vector3(...f(...p)), N = normalAt(f, ...p).multiplyScalar(flip), a = new THREE.Vector3(...f(...keep[Math.max(0, i - 1)])), b = new THREE.Vector3(...f(...keep[Math.min(keep.length - 1, i + 1)])), B = N.clone().cross(b.sub(a)).normalize()
+        for (const [k, h] of [[-0.5, lift - deep], [-0.32, lift], [0.32, lift], [0.5, lift - deep]]) { const q = P.clone().addScaledVector(B, k * w).addScaledVector(N, h); pos.push(q.x, q.y, q.z) }
+        if (i) for (let j = 0; j < 3; j++) { const s = base + i * 4 + j, t = s - 4; idx.push(t, s, t + 1, s, s + 1, t + 1) }
+      })
+    }
+  }
+  if (!idx.length) return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3)).setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3))
+  const g = indexed(pos, idx).toNonIndexed(); g.computeVertexNormals()
+  // make sure the bars face outwards
+  const n = g.attributes.normal, P = g.attributes.position; let s = 0
+  for (let i = 0; i < Math.min(n.count, 3000); i++) { const l = Math.hypot(P.getX(i), P.getZ(i)); s += (n.getX(i) * P.getX(i) + n.getZ(i) * P.getZ(i)) / l }
+  if (s < 0) for (const a of [n, P] as THREE.BufferAttribute[]) for (let i = 0; i < a.count; i += 3) { const x = a.getX(i), y = a.getY(i), z = a.getZ(i); a.setXYZ(i, a.getX(i + 1), a.getY(i + 1), a.getZ(i + 1)); a.setXYZ(i + 1, x, y, z) }
+  if (s < 0) for (let i = 0; i < n.count; i++) (n as THREE.BufferAttribute).setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i))
   return g
 }

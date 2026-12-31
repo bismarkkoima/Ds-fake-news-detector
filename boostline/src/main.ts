@@ -337,12 +337,13 @@ function tracePanel() {
     trace.photo && [pic('Photo size', 'size', 30, 300, (v) => v + '%'), pic('Photo left or right', 'x', -300, 300, (v) => v + ' cm'), pic('Photo up or down', 'y', -200, 200, (v) => v + ' cm'), pic('Photo strength', 'fade', 10, 100, (v) => v + '%'),
       btn('Mirror the photo', () => { p.flip = !p.flip; trace.draw() }, 'full')],
     h('h2', {}, 'Not visible from the side'),
-    num('Full width', 'width', 1400, 2200), num('Cabin width', 'roofW', 75, 100, (v) => v + '%', 100), num('Glass lean', 'lean', 0, 45, (v) => v + '%', 100), num('Cabin narrows to the back', 'taper', 0, 35, (v) => v + '%', 100),
+    num('Full width', 'width', 1400, 2200), num('Cabin width', 'roofW', 75, 100, (v) => v + '%', 100),
+    ...(s.skin ? [h('p', {}, 'The body of this car was measured from photos. It stretches to follow the lines and keeps its details. To push or pull the metal itself, pick a panel on the Car screen and use Reshape.')] : [num('Glass lean', 'lean', 0, 45, (v) => v + '%', 100), num('Cabin narrows to the back', 'taper', 0, 35, (v) => v + '%', 100),
     num('Cabin squareness', 'boxy', 22, 60, (v) => (v / 10).toFixed(1), 10), num('Nose squareness', 'noseSquare', 20, 80, (v) => (v / 10).toFixed(1), 10), num('Tail squareness', 'tailSquare', 20, 80, (v) => (v / 10).toFixed(1), 10),
     num('Nose leans back', 'noseRake', 0, 400), num('Tail tucks in', 'tailRake', 0, 400), num('Mirror size', 'mirror', 60, 200, (v) => v + '%', 100),
     choice('Doors', [['2', 'Two'], ['4', 'Four']], s.doors, (v) => { s.doors = +v as 2 | 4; trace.done(s) }),
     choice('Rear opening', [['0', 'Trunk'], ['1', 'Tailgate']], s.tailgate ? 1 : 0, (v) => { s.tailgate = v === '1'; trace.done(s) }),
-    choice('Grille', [['0', 'Thin bars'], ['5', '5 solid'], ['8', '8 solid'], ['11', '11 solid']], s.slats, (v) => { s.slats = +v; trace.done(s) }),
+    choice('Grille', [['0', 'Thin bars'], ['5', '5 solid'], ['8', '8 solid'], ['11', '11 solid']], s.slats, (v) => { s.slats = +v; trace.done(s) })]),
     btn('Save this car as a file', saveCar, 'full'),
   ]
 }
@@ -435,7 +436,7 @@ function tunePanel() {
   ] }
   function wheels() { return [
     h('h2', {}, 'Rims'),
-    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['steel', 'Steel']], c.style, C('style')),
+    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['flare', 'Flare'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['steel', 'Steel']], c.style, C('style')),
     choice('Rim colour', [['0', 'One colour'], ['1', 'Black behind']], on(c.twoTone), C('twoTone')),
     slider('Rim size', c.rim, 15, 24, 1, (v) => v + ' inch', C('rim')), slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish')),
     h('h2', {}, 'Tyres and brakes'),

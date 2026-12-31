@@ -4,7 +4,7 @@ import { CAR } from './body'
 import { Kit, Mat, Part } from './kit'
 
 export interface ChassisSpec {
-  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'mesh' | 'turbofan' | 'steel'; tyre: number
+  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'flare' | 'mesh' | 'turbofan' | 'steel'; tyre: number
   tip: 'hidden' | 'single' | 'dual' | 'quad' | 'centre' | 'side'; harness: boolean; twoTone: boolean; seats: number; rhd: boolean; screens: boolean; awd: boolean
   brake: 'stock' | 'sport' | 'race'
   exhaust: 'stock' | 'sport' | 'race'
@@ -58,12 +58,16 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
   }
   // twin: every arm is a pair of polished double bars over a black body
   const fold = 6 / spokes, both = (l: P3[]) => [l, l.map(([x, y, w]) => [x, -y, w] as P3)].map((q) => q.map(([x, y, w]) => { const a = Math.atan2(y, x) * fold, d = Math.hypot(x, y); return [d * Math.cos(a), d * Math.sin(a), w * Math.min(1, fold)] as P3 }))
-  const twin = style === 'twin'
-  const dark = twin ? around(merge(both([[1.0, 0.222, 0.098], [0.4, 0.082, 0.062], [0.2, 0.04, 0.045]]).map((l) => bar(l, 0.007, 0.024))), spokes, 'z', PI / 2 + PI / spokes) : null
+  const twin = style === 'twin', wide = Math.min(1.5, 10 / spokes)
+  // flare: flat spokes that widen into the rim, in close pairs, each with a lower step along its edges
+  const paired = (line: P3[], drop: number, deep: number): G => merge(range(0, spokes - 1, spokes - 1).map((i) => bar(line.map(([x, y, w]) => { const a = PI / 2 + ((2 * PI) / spokes) * i + (spokes % 2 ? 0 : (i % 2 ? -1 : 1) * 0.035 * wide * (1.4 - x)); return [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a), w * wide] as P3 }), drop, deep)))
+  const dark = style === 'flare' ? paired([[0.995, 0, 0.2], [0.86, 0, 0.13], [0.66, 0, 0.09], [0.4, 0, 0.08], [0.2, 0, 0.086]], 0.006, 0.026) : twin ? around(merge(both([[1.0, 0.222, 0.098], [0.4, 0.082, 0.062], [0.2, 0.04, 0.045]]).map((l) => bar(l, 0.007, 0.024))), spokes, 'z', PI / 2 + PI / spokes) : null
   const arms = (): G => {
     if (twin) return merge([around(merge([...both([[0.985, 0.282, 0.036], [0.4, 0.115, 0.027], [0.27, 0.058, 0.024], [0.15, 0.03, 0.026]]), ...both([[0.99, 0.155, 0.04], [0.42, 0.045, 0.021], [0.33, 0.036, 0.004]])].map((l) => bar(l, 0, 0.012))), spokes, 'z', PI / 2 + PI / spokes),
       turned([[r - 0.02, face - 0.004], [r - 0.02, face + 0.002], [r - 0.004, face + 0.006], [r - 0.002, face - 0.004]].reverse() as any, 'z', seg), turned([[0.03, hub - 0.004], [0.034, hub + 0.0015], [0.046, hub + 0.0015], [0.05, hub - 0.006]].reverse() as any, 'z', 48)])
     const n = spokes, step = PI / n
+    if (style === 'flare') return merge([paired([[0.99, 0, 0.178], [0.92, 0, 0.142], [0.8, 0, 0.096], [0.66, 0, 0.074], [0.42, 0, 0.064], [0.2, 0, 0.07]], 0, 0.014),
+      turned([[r - 0.03, face - 0.012], [r - 0.022, face - 0.001], [r - 0.006, face + 0.004], [r - 0.002, face - 0.004]].reverse() as any, 'z', seg), turned([[0.036, hub + 0.0015], [0.08, hub + 0.0005], [0.09, hub - 0.008]].reverse() as any, 'z', 48)])
     if (style === 'split') return around(merge([spoke(0.8, step * 0.42, 2.1), spoke(0.8, -step * 0.42, 2.1)]), n, 'z', PI / 2)
     if (style === 'mesh') return merge([around(spoke(0.4, step * 1.05), n * 2, 'z', PI / 2), around(spoke(0.4, -step * 1.05), n * 2, 'z', PI / 2)])
     if (style === 'turbofan') return merge([around(spoke(0.7, 0.5), n * 2, 'z', PI / 2), turned([[r * 0.8, face - 0.004], [r * 0.9, face + 0.002], [r - 0.012, face - 0.002], [r - 0.012, face - 0.01], [r * 0.8, face - 0.012]].reverse() as any, 'z', seg), turned([[0.045, hub + 0.002], [r * 0.42, lerp(hub, face, 0.5)], [r * 0.42, lerp(hub, face, 0.5) - 0.01], [0.045, hub - 0.01]].reverse() as any, 'z', seg)])
@@ -79,7 +83,7 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
   }
   const hubG = turned([[0.02, hub - 0.05], [0.072, hub - 0.05], [0.074, hub - 0.012], [0.062, hub - 0.002], [0.034, hub + 0.001], [0.032, hub + 0.012], [0, hub + 0.014]], 'z', 32)
   const nut = at(cyl(0.0095, 0.018, 'z', 6), 0.052, 0, hub + 0.002)
-  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), dark, nuts: around(twin ? at(cyl(0.0095, 0.018, 'z', 6), 0.066, 0, hub - 0.004) : nut, twin ? spokes : 5, 'z', twin ? PI / 2 : 0) }
+  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), dark, nuts: style === 'flare' ? around(at(cyl(0.0105, 0.012, 'z', 6), 0.062, 0, hub), 5, 'z', PI / 2) : around(twin ? at(cyl(0.0095, 0.018, 'z', 6), 0.066, 0, hub - 0.004) : nut, twin ? spokes : 5, 'z', twin ? PI / 2 : 0) }
 }
 
 export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
@@ -290,7 +294,8 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
     kit.add('front-diff', 'Front differential and shafts', 'drivetrain', 'Sends part of the power to the front wheels for grip in snow, sand and hard launches.', [0.1, -0.6, 0],
       [[new THREE.SphereGeometry(0.085, 26, 18).scale(1.15, 1, 1).translate(x, y - 0.12, -0.16) as G], 'alu'], [[tube([[x, y - 0.12, 0.62], [x, y - 0.12, -0.16], [x, y - 0.12, -0.62]], 0.016, 20, 10), tube([[x - 0.05, y - 0.12, -0.16], [0.35, 0.24, -0.16], [0.1, 0.27, -0.08]], 0.022, 20, 12)], 'steel'])
   }
-  if (s.rhd) for (const p of kit.parts) if (/^(steering-wheel|column|gauges|pedals)$/.test(p.id)) { for (const m of p.meshes) m.geometry = mirrorZ(m.geometry); p.explode.z *= -1 }
+  // the throttle stays the right-hand pedal, so the pedals move across instead of being mirrored
+  if (s.rhd) for (const p of kit.parts) if (/^(steering-wheel|column|gauges|pedals)$/.test(p.id)) { for (const m of p.meshes) m.geometry = p.id === 'pedals' ? m.geometry.translate(0, 0, 0.74) : mirrorZ(m.geometry); p.explode.z *= -1 }
   return { spin }
 }
 const outlineShape = (p: [number, number][]) => poly(outline(p, 40, 0.3))

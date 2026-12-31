@@ -15,13 +15,19 @@ The power figures are estimates for comparing builds, not tuning advice for a re
 
 ## Car files
 
-A car is a small `.json` file, separate from the app. `cars/Lexus-LX-2025.json` is the first one. Press **Load a car file** on the
+A car is a small `.json` file, separate from the app. Two come with the app's source: `cars/Lexus-LX-2025.json` and `cars/Range-Rover-Sport-2026.json`. Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
 The Lexus is traced from four photos whose camera positions were worked out first, so its lines land on the photos, and it is built to its
 listed size. Nose, bumpers, lamps, grille and spoilers are separate traced panels (`sheets` in the car file). It is not made from factory
 data, details the photos do not show are guesses, and it carries no logos.
+
+The Range Rover Sport (S D300) goes a step further. Its body is a set of smooth surfaces fitted to photos through solved camera positions, with
+every panel cut out along the real panel lines (`skin` in the car file, `src/skin.ts` in the app). It also brings its own cabin: dash, screens,
+steering wheel, console, seats and trims. Dragging the outline on **Edit body shape** stretches the measured body and everything in it. Its roof is
+1.77 m high, as in the photos; the maker lists 1.82 m. The straight side and the whole rear were not in the owner's photos, so freely licensed
+photos of the same model were used to measure those. No photo is part of the app, and there are no logos.
 
 ## Build
 

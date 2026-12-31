@@ -98,16 +98,37 @@ test('every car takes every part', () => {
     }
   }
 })
-test('the Lexus has the size on its data sheet', () => {
-  const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car)
-  const c = make(b, car, 1); c.kit.parts.forEach((p) => { p.group.position.copy(p.home); p.group.updateMatrixWorld(true) })
+/** Outer size of a car's body panels, without mirrors. */
+const extent = (c: ReturnType<typeof make>, only = /^(bumper|tail$|tailgate|door|quarter|fender-[rl]|nose|roof$|sheet-)/) => {
   const lo = [9, 9, 9], hi = [-9, -9, -9]
-  for (const p of c.kit.parts) if (/^(bumper|tail$|tailgate|door|quarter|fender|nose|roof$|sheet-)/.test(p.id)) for (const m of p.meshes) {
+  for (const p of c.kit.parts) if (only.test(p.id)) for (const m of p.meshes) {
     const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i++) for (const [k, v] of [a.getX(i) + p.home.x, a.getY(i) + p.home.y, a.getZ(i) + p.home.z].entries()) { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v) }
   }
-  assert.ok(Math.abs(hi[0] - lo[0] - 5.1) < 0.06, `length ${hi[0] - lo[0]}`); assert.ok(Math.abs(hi[2] - lo[2] - 1.99) < 0.09, `width ${hi[2] - lo[2]}`); assert.ok(Math.abs(hi[1] - 1.89) < 0.04, `height ${hi[1]}`)
+  return { long: hi[0] - lo[0], tall: hi[1], wide: hi[2] - lo[2], lo, hi }
+}
+const near = (x: number, want: number, off: number, what: string) => assert.ok(Math.abs(x - want) < off, `${what} ${x}`)
+test('the Lexus has the size on its data sheet', () => {
+  const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car), e = extent(make(b, car, 1))
+  near(e.long, 5.1, 0.06, 'length'); near(e.wide, 1.99, 0.09, 'width'); near(e.tall, 1.89, 0.04, 'height')
   assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
   const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 420 && p < 490, `power ${p}`); assert.ok(s.to100 > 5.3 && s.to100 < 7.6, `0-100 ${s.to100}`)
+})
+test('the Range Rover Sport has the size on its data sheet and brings its own cabin', () => {
+  const car = files.find((c) => c.name.startsWith('Range')), b = buildFor(car), c = make(b, car, 1), e = extent(c)
+  assert.ok(car.skin, 'its measured body is read'); near(e.long, 4.946, 0.05, 'length'); near(e.wide, 2.01, 0.06, 'width')
+  near(e.tall, 1.775, 0.02, 'height') // as it stands in the photos; lists give 1.81 to 1.82 m for the highest point of the car
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const s = sprint(b.tune, autoTune(b.tune)); assert.ok(s.to100 > 5.3 && s.to100 < 8, `0-100 ${s.to100}`)
+  const mid = (id: string, c1 = c) => { const q = extent(c1, new RegExp(`^${id}$`)); return (q.lo[2] + q.hi[2]) / 2 }
+  assert.ok(mid('steering-wheel') > 0.3 && mid('gauges') > 0.3, 'right-hand drive')
+  b.chassis.drive = 'left'; const l = make(b, car); assert.ok(mid('steering-wheel', l) < -0.3 && mid('gauges', l) < -0.3 && mid('pedals', l) < -0.3, 'and it can be switched to the left')
+})
+test('a measured body stretches with its outline', () => {
+  const car = files.find((c) => c.name.startsWith('Range')), size = (edit: (c: CarShape) => void) => { const s = structuredClone(car); edit(s); const v = parseShape(JSON.parse(JSON.stringify(s))); return extent(make(buildFor(v), v)) }
+  const a = size(() => {})
+  near(size((s) => { s.front += 0.15 }).hi[0], a.hi[0] + 0.15, 0.01, 'longer nose'); near(size((s) => { s.width *= 1.05 }).wide, a.wide * 1.05, 0.02, 'wider')
+  near(size((s) => { s.roof = s.roof.map(([x, y]) => [x, y * 0.7]) }).tall, a.tall - 0.158, 0.03, 'chopped roof')
+  assert.deepEqual(size(() => {}), a, 'and is left alone otherwise')
 })
 test('a car file survives being saved and loaded, and bad ones cannot break the app', () => {
   const b = buildFor(files[0]); b.colors.paint = '#123456'; b.edits = { 'door-r': { d: [{ c: [0, 0.8, 0.9], n: [0, 0, 1], r: 0.3, v: [0.05, 0, 0, 0] }] } }

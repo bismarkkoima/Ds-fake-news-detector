@@ -47,8 +47,9 @@ export class Trace {
     out.push({ x: s.axleF + s.arch * 0.707, y: s.tyre + s.arch * 0.707, hue: '#ff8a10', set: (x, y) => { s.arch = lim(Math.hypot(x - s.axleF, y - s.tyre), s.tyre + 0.02, 0.6) } })
     out.push({ x: s.axleF - s.tyre * 0.707, y: s.tyre * 0.293, hue: '#ff8a10', set: (x) => { s.tyre = lim((s.axleF - x) / 0.707, 0.26, 0.5); s.arch = Math.max(s.arch, s.tyre + 0.03) } })
     out.push({ x: 0, y: s.sill, hue: '#ffffff', set: (_, y) => { s.sill = lim(y, 0.1, 0.7) } }, { x: s.front - 0.12, y: s.sillF, hue: '#ffffff', set: (_, y) => { s.sillF = lim(y, 0.08, 0.8) } }, { x: -s.rear + 0.12, y: s.sillR, hue: '#ffffff', set: (_, y) => { s.sillR = lim(y, 0.08, 0.8) } })
-    for (const k of ['doorF', ...(s.doors === 4 ? ['doorM'] : []), 'doorR', 'pillarC'] as ('doorF' | 'doorM' | 'doorR' | 'pillarC')[]) out.push({ x: s[k], y: (s.sill + hood(s[k])) / 2, hue: '#ff6ad5', set: (x) => { s[k] = lim(x, -2.4, 1.3) } })
-    for (const k of ['roofF', 'roofR'] as const) out.push({ x: s[k], y: top(s[k]) - 0.1, hue: '#c58bff', set: (x) => { s[k] = lim(x, -2.4, 1.1) } })
+    const fixed = !!s.skin // a measured body stretches with the main lines only
+    for (const k of ['doorF', ...(s.doors === 4 ? ['doorM'] : []), ...(fixed ? [] : ['doorR', 'pillarC'])] as ('doorF' | 'doorM' | 'doorR' | 'pillarC')[]) out.push({ x: s[k], y: (s.sill + hood(s[k])) / 2, hue: '#ff6ad5', set: (x) => { s[k] = lim(x, -2.4, 1.3) } })
+    if (!fixed) for (const k of ['roofF', 'roofR'] as const) out.push({ x: s[k], y: top(s[k]) - 0.1, hue: '#c58bff', set: (x) => { s[k] = lim(x, -2.4, 1.1) } })
     return out
   }
   draw() {

@@ -1,6 +1,7 @@
 import { G, PI, P3, Surface, at, box, clamp, curve, cyl, ellipse, lerp, merge, mirrorZ, normalAt, outline, pair, panel, patch, plate, poly, range, smooth, tube, turned } from './geo'
 import { Kit, Mat } from './kit'
 import { COUPE, CarShape, Sheet, fitter } from './shape'
+import { CABIN, Shell, Skin, bulgeOf, morphOf, shell as shellOf, skinParts, skinSurfaces } from './skin'
 import * as THREE from 'three'
 
 /** The reference coupe every system under the skin is drawn for; car.ts then fits them to the chosen car. */
@@ -43,8 +44,10 @@ function use(c: CarShape) {
 }
 use(COUPE)
 
+let drawnPlan: ((th: number) => [number, number]) | null = null // set for a measured body
 let planR: ((a: number) => number) | null = null, planB: ((a: number) => number) | null = null, jut: ((y: number) => number) | null = null, stern: ((y: number) => number) | null = null
 function plan(th: number): [number, number] {
+  if (drawnPlan) return drawnPlan(th)
   const c = Math.cos(th), s = Math.sin(th)
   if (planB && c < 0) { const r = planB(PI - Math.abs(Math.atan2(s, c))); return [REAR * r * c, WIDE * r * s] }
   if (planR && c > 0) { const r = planR(Math.abs(Math.atan2(s, c))); return [FRONT * r * c, WIDE * r * s] }
@@ -62,7 +65,8 @@ export function angleAt(x: number): number {
   }
   return (a + b) / 2
 }
-const sill = (x: number) => {
+const sill = (x: number) => sillOf(C, AX, x)
+const sillOf = (C: CarShape, AX: { front: number; rear: number; axleY: number; archR: number }, x: number) => {
   let y = x > 0 ? lerp(C.sill, C.sillF, smooth(AX.front + AX.archR * 0.6, AX.front + AX.archR + 0.04, x)) : lerp(C.sill, C.sillR, smooth(-AX.rear + AX.archR * 0.6, -AX.rear + AX.archR + 0.04, -x))
   for (const ax of [AX.front, AX.rear]) {
     const d = Math.abs(x - ax)
@@ -75,8 +79,15 @@ const sill = (x: number) => {
 const DOME = [0.56, 0.62]
 const creaseY = (x: number) => lerp(C.sill, shoulder(x), C.line)
 
+const bulgeFor = ({ from }: Skin, mm: number) => bulgeOf([from.axleF, from.axleR], from.tyre, from.arch, mm)
 export function surfaces(spec: BodySpec, car: CarShape = COUPE) {
-  use(car)
+  use(car); drawnPlan = null
+  if (car.skin) {
+    const { from } = car.skin, was = { ...car, ...from }, ax = { front: from.axleF, rear: from.axleR, axleY: from.tyre, archR: from.arch }
+    const made = skinSurfaces(car.skin, { front: from.front, rear: from.rear, wide: from.width / 2, sill: (x) => sillOf(was, ax, x), belt: curve(from.shoulder), edge: C.edge, cowl: C.cowl, rail0: C.glassTop, rail1: C.glassEdge, bulge: bulgeFor(car.skin, spec.flare), move: morphOf(from, car) })
+    drawnPlan = made.plan
+    return { side: made.side, top: made.top, cabin: made.cabin }
+  }
   const R = C.edge, seam = (creaseY(0) - C.sill) / (shoulder(0) - R - C.sill)
   /** Lower body: th runs around the car from the nose, v from the sill (0) to the shoulder (1) and over its rounded edge (to 1.3). */
   const side: Surface = (th, v) => {
@@ -200,7 +211,9 @@ function faceOut(g: G, f: Surface, lines: THREE.Vector3[][], flip: number): G {
   return g
 }
 
-export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = COUPE) {
+export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = COUPE, brings = new Set<string>(), swap = false) {
+  // the panels of a measured body come from the car file; the simple ones are then left out
+  const skin = car.skin
   const { side, top, cabin } = surfaces(spec, car)
   const N = (n: number) => Math.max(4, Math.round(n * hi))
   const A = angleAt, gap = 0.0035
@@ -239,6 +252,9 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   }
   const own = (name: string) => { const d = drawn.get(name); drawn.delete(name); return d ? d.list : [] }
   const deep: Surface = (u, v) => { const p = side(u, v), n = normalAt(side, u, v); return [p[0] + n.x * 0.05, p[1] + n.y * 0.05, p[2] + n.z * 0.05] }
+  const hoodS = (x: number) => (C.layered ? lerp(0.845, 0.93, clamp((x - cowl) / 0.71, 0, 1)) : 0.93)
+  let sqr!: G, sql!: G
+  if (!skin) {
   if (C.layered) {
     kit.add('bumper-f', 'Front bumper', 'body', 'Shapes the airflow into the radiator and intercooler, and crushes first in a small knock.', [0.75, 0, 0],
       [panel(deep, range(-af + gap, af - gap, N(56)), range(0, noseTop, N(12)), 0), 'dark'], ...own('Front bumper'))
@@ -251,22 +267,22 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     [panel(top, [0.002, 0.08, 0.17, ...range(0.26, A(hoodTip + 0.005), N(5))], tight(range(-1, 1, N(24)), [-DOME[1], -DOME[0], DOME[0], DOME[1]], 0.005), 0), 'paint'],
     // dark strips under the gaps around the hood
     [merge([sunk(range(A(hoodTip + 0.05), A(hoodTip - 0.05), 4), range(-0.99, 0.99, N(30))), ...[1, -1].map((q) => sunk(range(A(hoodTip), A(cowl), N(22)), [0.9 * q, 0.93 * q, 0.965 * q].sort((a, b) => a - b)))]), 'black'])
-  const hoodS = (x: number) => (C.layered ? lerp(0.845, 0.93, clamp((x - cowl) / 0.71, 0, 1)) : 0.93)
   const fender = merge([panel(side, stations(bumpF - join, doorF + gap, 20), [...vs(0, 1, 12), ...upper], LIP, -1),
     panel((u, k) => (C.layered ? ((p) => [p[0], p[1] - 0.012 * (1 - k) ** 2, p[2]] as P3)(top(u, lerp(hoodS(top(u, 0.9)[0]) + 0.018, 1, k))) : top(u, lerp(0.936, 1, k))), range(A(C.layered ? bumpF : hoodTip - 0.005), A(doorF + gap), N(26)), range(0, 1, 3), 0)])
   const [fr, fl] = both(fender)
   const four0 = C.doors === 4
   // dark strips behind the panel gaps, so no light shows through
   const seam = (x: number) => panel((u, v) => { const p = side(A(x + u), v); return [p[0] - (Math.abs(x) > 1 ? Math.sign(x) * 0.004 : 0), p[1], p[2] - (C.layered ? 0.004 : 0.014)] }, range(0.022, -0.022, 2), [...vs(0.02, 1, 10), ...upper], 0)
-  const [sfr, sfl] = both(merge([seam(bumpF), seam(doorF), ...(four0 ? [seam(C.doorM)] : [])])), [sqr, sql] = both(merge([seam(bumpR), seam(doorR)]))
+  const [sfr, sfl] = both(merge([seam(bumpF), seam(doorF), ...(four0 ? [seam(C.doorM)] : [])])); [sqr, sql] = both(merge([seam(bumpR), seam(doorR)]))
   kit.add('fender-r', 'Right front fender', 'body', 'Covers the front wheel. Bolts on, so it can be swapped after a knock.', [0.15, 0.05, 0.6], [fr, 'paint'], [sfr, 'black'])
   kit.add('fender-l', 'Left front fender', 'body', 'Covers the front wheel. Bolts on, so it can be swapped after a knock.', [0.15, 0.05, -0.6], [fl, 'paint'], [sfl, 'black'])
+  }
   const doorOf = (x0: number, x1: number) => {
     const th = stations(x0 - gap, x1 + gap, 26 * ((x0 - x1) / 1.22) + 4)
     return merge([panel(side, th, [...vs(C.layered ? 0.012 : 0.1, 1, 15), ...upper], 0.05, -1), panel(top, th, range(0.935, 1, 3), 0)])
   }
   const four = C.doors === 4, frontEnd = four ? C.doorM : doorR
-  const door = doorOf(doorF, frontEnd), mx = doorF - (C.layered ? 0.24 : 0.18), my = shoulder(mx) + crown(mx) * 0.25 + (C.layered ? 0.03 : 0.125), mk = C.mirror, mz = WIDE + (C.layered ? -0.005 : 0.055 * mk ** 2)
+  const door = skin ? null : doorOf(doorF, frontEnd), at0m = skin && C.mirrorAt[2] ? morphOf(skin.from, car)?.at(C.mirrorAt) ?? C.mirrorAt : C.mirrorAt, mx = at0m[2] ? at0m[0] : doorF - (C.layered ? 0.24 : 0.18), my = at0m[2] ? at0m[1] : shoulder(mx) + crown(mx) * 0.25 + (C.layered ? 0.03 : 0.125), mk = C.mirror, mz = at0m[2] ? at0m[2] : WIDE + (C.layered ? -0.005 : 0.055 * mk ** 2)
   const race = spec.mirrors === 'race'
   const boxy = C.mirror > 1.2 && !race, mg = mk / 1.45
   // housing: flat towards the driver, domed towards the front, a squared oval seen from ahead
@@ -276,22 +292,24 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   const handleAt = (x: number) => C.handle !== 'trim' ? bead((a, v) => side(A(a), v), C.layered ? [[x + 0.29, 0.848], [x + 0.18, 0.852], [x + 0.07, 0.852]] : [[x + 0.25, 0.76], [x + 0.17, 0.765], [x + 0.08, 0.77]], C.layered ? 0.012 : 0.03, C.layered ? 0.034 : 0.026, 1) : patch(side, outline([[A(x + 0.24), 0.75], [A(x + 0.1), 0.75], [A(x + 0.1), 0.82], [A(x + 0.24), 0.82]], 28, 0.3), 0.012, -1, 3)
   // a fat body-coloured grip that stands off the door, with the bright strip along its lower edge
   const grip = (x: number): [G, Mat][] => (C.layered && C.handle !== 'trim' ? [[bead((a, v) => side(A(a), v), [[x + 0.3, 0.872], [x + 0.18, 0.876], [x + 0.06, 0.876]], 0.036, 0.034, 1), 'paint']] : [])
-  const handle = handleAt(frontEnd)
+  const handle = skin ? null : handleAt(frontEnd)
   const glassR = turned([[0, 0], [0.06, 0]], 'x', 20).scale(1, (race ? 0.52 : 0.76) * mk, (race ? 1.02 : 1.22) * mk).translate(mx - 0.041, my, mz)
   for (const [s, n, k] of [[1, 'Right', 'r'], [-1, 'Left', 'l']] as const) {
     const f = (g: G) => (s > 0 ? g : mirrorZ(g))
-    kit.add('door-' + k, n + ' door', 'body', 'Holds the window, lock and a steel bar that protects you in a side impact.', [0, 0.05, 0.85 * s], [f(door), 'paint'], [f(handle), C.handle], ...grip(frontEnd).map(([g, m]) => [f(g), m] as [G, Mat]))
-    if (four) kit.add('door-rear-' + k, n + ' rear door', 'body', 'Lets passengers into the back seats.', [-0.05, 0.05, 0.85 * s], [f(doorOf(C.doorM, doorR)), 'paint'], [f(handleAt(doorR + (C.tailgate && four ? 0.06 : 0))), C.handle], ...grip(doorR + (C.tailgate && four ? 0.06 : 0)).map(([g, m]) => [f(g), m] as [G, Mat]))
-    kit.add('mirror-' + k, n + ' mirror', 'body', 'Lets the driver see behind and beside the car.', [0.1, 0.1, 1.05 * s], [f(mirror), race ? 'carbon' : 'paint'], [f(boxy ? at(box(0.006, (C.layered ? 0.095 : 0.12) * mg, (C.layered ? 0.165 : 0.2) * mg, 0.002), mx - (C.layered ? 0.03 : 0.05) * mg, my + (C.layered ? 0.05 : 0.02), mz + (C.layered ? 0 : -0.005), 0, C.layered ? 0.12 : 0.16) : glassR), 'chrome'],
+    if (door && handle) kit.add('door-' + k, n + ' door', 'body', 'Holds the window, lock and a steel bar that protects you in a side impact.', [0, 0.05, 0.85 * s], [f(door), 'paint'], [f(handle), C.handle], ...grip(frontEnd).map(([g, m]) => [f(g), m] as [G, Mat]))
+    if (four && !skin) kit.add('door-rear-' + k, n + ' rear door', 'body', 'Lets passengers into the back seats.', [-0.05, 0.05, 0.85 * s], [f(doorOf(C.doorM, doorR)), 'paint'], [f(handleAt(doorR + (C.tailgate && four ? 0.06 : 0))), C.handle], ...grip(doorR + (C.tailgate && four ? 0.06 : 0)).map(([g, m]) => [f(g), m] as [G, Mat]))
+    if (race || !skin?.panels.some((t) => t.p === 'mirror')) kit.add('mirror-' + k, n + ' mirror', 'body', 'Lets the driver see behind and beside the car.', [0.1, 0.1, 1.05 * s], [f(mirror), race ? 'carbon' : 'paint'], [f(boxy ? at(box(0.006, (C.layered ? 0.095 : 0.12) * mg, (C.layered ? 0.165 : 0.2) * mg, 0.002), mx - (C.layered ? 0.03 : 0.05) * mg, my + (C.layered ? 0.05 : 0.02), mz + (C.layered ? 0 : -0.005), 0, C.layered ? 0.12 : 0.16) : glassR), 'chrome'],
       ...(boxy ? [[f(at(box(0.135 * mg, 0.014, 0.245 * mg, 0.006), mx + 0.022, my - 0.016, mz - 0.01, 0, 0.16)), 'chrome'], [f(merge([at(box(0.12 * mg, 0.07 * mg, 0.235 * mg, 0.03 * mg), mx + 0.016, my - 0.045 * mg, mz - 0.014, 0, 0.16), at(box(0.06, 0.05, 0.12, 0.02), mx + 0.01, my - 0.075, mz - 0.13 * mg, 0.5)])), 'black']] as [G, Mat][] : []))
   }
+  const split = C.split, tg = C.tailgate, hoodParts: [G, Mat][] = []
+  if (!skin) {
   const quarter = merge([panel(side, stations(doorR - gap, bumpR + join, 20), [...vs(0, 1, 13), ...upper], LIP, -1),
     panel(top, range(A(doorR - gap), A(deck), N(16)), range(0.74, 1, N(4)), 0)])
   const [qr, ql] = both(quarter)
   const qi = 'The rear side of the body. Welded to the shell, so it carries load as well as looking good.'
   kit.add('quarter-r', 'Right rear quarter', 'body', qi, [-0.15, 0.05, 0.6], [qr, 'paint'], [sqr, 'black'])
   kit.add('quarter-l', 'Left rear quarter', 'body', qi, [-0.15, 0.05, -0.6], [ql, 'paint'], [sql, 'black'])
-  const split = C.split, wrap = C.layered ? C.wrap : split, tg = C.tailgate, at0 = tg ? PI - 0.7 : ar // a tailgate is narrower than a tail panel
+  const wrap = C.layered ? C.wrap : split, at0 = tg ? PI - 0.7 : ar // a tailgate is narrower than a tail panel
   if (tg) for (const p of kit.parts.filter((q) => /^quarter-/.test(q.id))) {
     const g = panel(side, range(ar - 0.0005, at0 - gap, N(16)), [...vs(wrap + (C.layered ? 0.006 : 0.015), 1, 8), ...upper], LIP, -1), t = panel(top, range(A(-REAR + 0.3), at0 - gap, N(10)), range(0.86, 1, 4), 0)
     const m = p.meshes[0], b = p.meshes[1]
@@ -324,7 +342,8 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     const shut = panel((t, k) => { const p = swept(t, 0.93); return [p[0], p[1] - 0.001 - 0.02 * k, p[2] + 0.0015 + 0.004 * k] }, range(0.02, 1, N(30)), [0, 1], 0)
     const nose = kit.parts.find((p) => p.id === 'nose')!; nose.meshes[0].geometry = merge([nose.meshes[0].geometry, apron, pair(gutter), pair(shut)])
   }
-  const hoodParts: [G, Mat][] = [[panel(edgeX ? swept : top, edgeX ? [0, 0.004, 0.012, 0.025, 0.045, ...range(0.075, 1, N(26))] : hoodTh, tight(range(-0.93, 0.93, N(30)), [-DOME[1], -DOME[0], DOME[0], DOME[1]], 0.005), edgeX ? 0.012 : 0.02, 1), hoodMat]]
+  hoodParts.push([panel(edgeX ? swept : top, edgeX ? [0, 0.004, 0.012, 0.025, 0.045, ...range(0.075, 1, N(26))] : hoodTh, tight(range(-0.93, 0.93, N(30)), [-DOME[1], -DOME[0], DOME[0], DOME[1]], 0.005), edgeX ? 0.012 : 0.02, 1), hoodMat])
+  }
   const hx = (C.cowl + hoodTip) / 2 - 1.475 // hood features move with the hood
   if (spec.hood === 'vented')
     for (const s of [1, -1]) for (let i = 0; i < 4; i++) {
@@ -348,8 +367,14 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     hoodParts.push([lift, hoodMat], [mouthB, 'black'])
   }
   if (spec.pins) hoodParts.push([pair(merge([hoodTip - 0.13].map((x) => { const b = top(A(x), 0.62); return merge([at(cyl(0.024, 0.004, 'y', 22), b[0], b[1] + 0.004, b[2]), at(cyl(0.006, 0.022, 'y', 10), b[0], b[1] + 0.012, b[2]), at(cyl(0.003, 0.05, 'z', 8), b[0], b[1] + 0.014, b[2])]) }))), 'chrome'])
-  kit.add('hood', 'Hood', 'body', 'Covers the engine bay. Vents let hot air out; a scoop feeds cool air in.', [0.25, 0.7, 0], ...hoodParts)
-  kit.add('deck', 'Rear deck', 'body', 'The strip behind the rear window. The wing bolts here.', [-0.35, 0.5, 0],
+  if (skin) {
+    const body: Shell = shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car))
+    for (const p of skinParts(skin, body, N, (t) => (t.p !== 'wing' || spec.wing === 'lip') && (t.p !== 'mirror' || !race) && (t.when !== 'grille' || spec.bumper === 'stock') && (!CABIN.includes(t.p) || brings.has(t.p)), spec.bumper === 'stock' ? null : spec.bumper, swap)) {
+      const own: Mat | null = p.id === 'hood' ? hoodMat : p.id === 'wing' ? wingMat : p.id === 'roof' && spec.roofCarbon ? 'carbon' : null
+      kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list.map(([g, m]) => [g, own && m === 'paint' ? own : m] as [G, Mat]), ...(p.id === 'hood' ? hoodParts : []))
+    }
+  } else kit.add('hood', 'Hood', 'body', 'Covers the engine bay. Vents let hot air out; a scoop feeds cool air in.', [0.25, 0.7, 0], ...hoodParts)
+  if (!skin) kit.add('deck', 'Rear deck', 'body', 'The strip behind the rear window. The wing bolts here.', [-0.35, 0.5, 0],
     [panel(top, range(A(tg ? -REAR + 0.7 : deck), A(deckEnd), N(8)), range(-1, 1, N(30)), LIP, 1), 'paint'])
 
   // ---- cabin
@@ -360,6 +385,7 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     for (let i = 1; i < xs.length; i++) L.push(L[i - 1] + Math.hypot(xs[i] - xs[i - 1], roof(xs[i]) - roof(xs[i - 1])))
     return range(0, L[200], n).map((d) => { let i = 0; while (i < 199 && L[i + 1] < d) i++; return lerp(xs[i], xs[i + 1], clamp((d - L[i]) / (L[i + 1] - L[i] || 1), 0, 1)) })
   }
+  if (!skin) {
   const cx = along(CAN0 - 0.05, CAN1 + (tg ? 0.012 : 0.04), N(56))
   const rails = panel(cabin, cx, C.layered ? [rail0 - 0.014, ...range(rail0, rail1, 4)] : range(rail0, rail1, 4), 0) // laps under the pillar, so no crack shows between them
   const sills = panel(cabin, cx, [0, lo, 0.05], 0)
@@ -398,6 +424,8 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   kit.add('window-r', 'Right side windows', 'glass', 'Tempered glass that breaks into small blunt pieces.', [0, 0.45, 0.95], [wr, 'glass'], ...(pr ? [[pr, 'privacy'] as [G, Mat]] : []), [sr, 'black'])
   kit.add('window-l', 'Left side windows', 'glass', 'Tempered glass that breaks into small blunt pieces.', [0, 0.45, -0.95], [wl, 'glass'], ...(pl ? [[pl, 'privacy'] as [G, Mat]] : []), [sl, 'black'])
 
+  }
+
   // ---- lamps: swept ovals on the front corners, round pairs at the back
   const lampShape = outline(C.head, 88, C.lampSharp)
   const shrink = (p: [number, number][], k: number): [number, number][] => { const c = p.reduce((q, a) => [q[0] + a[0] / p.length, q[1] + a[1] / p.length], [0, 0]); return p.map(([a, b]) => [lerp(c[0], a, k), lerp(c[1], b, k)]) }
@@ -410,7 +438,13 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     return [turned([[R * 1.06, 0.004], [R, 0.009], [R * 0.94, 0.004], [R * 0.7, -0.008], [R * 0.5, -0.012]].reverse() as any, 'y', 34).applyMatrix4(m),
       turned([[R * 0.55, -0.011], [R * 0.52, 0.006], [R * 0.47, 0.008], [R * 0.45, -0.004]].reverse() as any, 'y', 30).applyMatrix4(m), turned([[0, 0.012], [R * 0.2, 0.0105], [R * 0.36, 0.006], [R * 0.46, -0.002]].reverse() as any, 'y', 30).applyMatrix4(m)]
   }
-  const rings = spec.heads === 'round' ? [[C.head.reduce((a, p) => a + p[0] / C.head.length, 0), C.headRings[0][1], C.headRings[0][2] * 1.35] as [number, number, number]] : C.headRings
+  const rings = spec.heads === 'round' && !skin ? [[C.head.reduce((a, p) => a + p[0] / C.head.length, 0), C.headRings[0][1], C.headRings[0][2] * 1.35] as [number, number, number]] : C.headRings
+  /** A true circle on the measured body: a bright ring with a red dome in it. */
+  const dome = ([u, v, r]: readonly [number, number, number]): [G, G] => {
+    const at0 = side(PI - u, v), n = normalAt(side, PI - u, v).multiplyScalar(-1), R = r * 0.62
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)).setPosition(at0[0], at0[1], at0[2])
+    return [turned([[R * 1.12, -0.006], [R * 1.12, 0.009], [R * 1.05, 0.013], [R * 0.98, 0.010], [R * 0.97, 0.002]].reverse() as any, 'y', 40).applyMatrix4(m), turned([[0, 0.017], [R * 0.35, 0.0162], [R * 0.7, 0.013], [R * 0.9, 0.008], [R * 0.98, 0.003]].reverse() as any, 'y', 40).applyMatrix4(m)]
+  }
   const slim = C.lampSkew < 0.5 && spec.heads !== 'round'
   const bowls = (slim ? [] : rings).map(([u, v, r]) => bowl(u, v, r * (spec.heads === 'led' ? 0.72 : 1)))
   // daytime strip runs along the lower edge of the lamp
@@ -420,6 +454,11 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   const tailShape = outline(back(C.tail), 88, Math.min(0.35, C.lampSharp))
   for (const [s, n, k] of [[1, 'Right', 'r'], [-1, 'Left', 'l']] as const) {
     const f = (g: G) => (s > 0 ? g : mirrorZ(g))
+    if (skin) {
+      if (bowls.length) kit.add('headlamp-round-' + k, n + ' round headlamp', 'glass', 'A round lamp with a polished bowl and a projector.', [0.95, 0.12, 0.35 * s], [bowls.map((b) => f(b[0])), 'chrome'], [bowls.map((b) => f(b[1])), 'trim'], [bowls.map((b) => f(b[2])), 'lens'])
+      if (spec.tails === 'round') kit.add('taillamp-round-' + k, n + ' round tail lamp', 'glass', 'Round lamps in the style of classic coupes.', [-0.95, 0.08, 0.35 * s], [C.tailRings.map((q) => f(dome(q)[0])), 'chrome'], [C.tailRings.map((q) => f(dome(q)[1])), 'redlens'])
+      continue
+    }
     kit.add('headlamp-' + k, n + ' headlamp', 'glass', 'Low beam and high beam behind one clear cover, each with its own reflector.', [0.85, 0.12, 0.35 * s],
       [f(patch(side, lampShape, C.layered ? -0.024 : 0.004, -1, 10)), C.layered ? 'dark' : 'black'], [bowls.map((b) => f(b[0])), 'chrome'], [bowls.map((b) => f(b[1])), 'trim'], [[...bowls.map((b) => f(b[2])), ...(spec.heads === 'led' && strip ? [f(strip)] : [])], 'lens'],
       [f(patch(side, lampShape, C.layered ? 0.004 : 0.021, -1, 10)), 'clear'])
@@ -466,10 +505,12 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     : spec.bumper === 'mesh'
     ? range(-9, 9, 18).flatMap((i) => [1, -1].map((q) => { const u = (i / 9) * half * 0.86, w = half * 0.14; return line([u - w * q, v0 + 0.04], [u + w * q, v1 - 0.04]) }))
     : (spec.bumper === 'open' ? [0.5] : [0.25, 0.5, 0.75]).map((t) => lerp(v0, v1, t)).map((v) => panel((u, k) => { const p = side(u, v + k * 0.018); return [p[0] + 0.007, p[1], p[2]] }, range(-half, half, N(20)), [0, 0.5, 1]))
+  if (!skin) {
   const fromFile = gridSheets
   if (fromFile.length && spec.bumper === 'stock') kit.add('grille', 'Front grille', 'body', 'Lets air through to the intercooler and radiator, and keeps stones out.', [0.95, -0.05, 0], ...fromFile)
   else kit.add('grille', 'Front grille', 'body', 'Lets air through to the intercooler and radiator, and keeps stones out.', [0.95, -0.05, 0],
     ...(C.layered ? [] : [[[patch(side, outline(mouth, 90, C.slats ? 0.12 : 0.35), C.slats ? 0.009 : 0.003, -1, 12), ducts], 'black'] as [G[], Mat]]), [slats, solid || (C.layered && spec.bumper === 'open') ? 'steel' : 'trim'])
+  }
   // ---- details described by the car file
   let k0 = 0
   for (const [name, d] of drawn) kit.add(`sheet-${k0++}`, name, d.list.every(([, m]) => m === 'lens' || m === 'redlens' || m === 'amber') ? 'glass' : 'body', 'A panel that belongs to this car.', d.at === 'front' ? [0.95, 0, 0] : [-0.95, 0.05, 0], ...d.list)
@@ -505,7 +546,13 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     kit.add('diffuser', 'Rear diffuser', 'body', 'Slows the air leaving from under the car, which pulls the back end down.', [-0.6, -0.35, 0],
       [[...fins, at(box(0.34, 0.01, 0.95), rx + 0.23, C.sill + 0.03, 0, 0, 0, -0.08)], deep > 1 ? 'carbon' : 'black'])
   }
-  if (spec.canards) {
+  if (spec.canards && skin) { // fins that follow the corner of the measured bumper
+    const fin = (y: number, w: number) => {
+      const x0 = AX.front + AX.archR + 0.215, edge = (t: number, out: number, up: number): P3 => { const th = A(x0 - 0.2 * t), a = side(th, 0), b = side(th, 1), v = (y + 0.055 * t * t - a[1]) / (b[1] - a[1]), p = side(th, v), n = normalAt(side, th, v), k = w * Math.sin(Math.min(1, t * 1.5 + 0.06) * PI * 0.5) * out - 0.004, l = Math.hypot(n.x, n.z); return [p[0] - (n.x / l) * k, p[1] + up + 0.012 * out, p[2] - (n.z / l) * k] }
+      return merge([0.0025, -0.0025].map((up) => panel((t, o) => edge(t, o, up), range(0, 1, N(12)), [0, 0.5, 1], 0)).concat(panel((t, o) => edge(t, 1, lerp(-0.0025, 0.0025, o)), range(0, 1, N(12)), [0, 1], 0)))
+    }
+    kit.add('canards', 'Canards', 'body', 'Small corner fins that add grip at the front.', [0.6, 0, 0], [pair(merge([fin(C.sill + 0.16, 0.075), fin(C.sill + 0.27, 0.06)])), 'carbon'])
+  } else if (spec.canards) {
     const can = pair(merge([0.24, 0.33].map((y, i) => at(plate(poly([[0, 0], [0.17, 0.05], [0.16, 0.075], [-0.01, 0.012]]), 0.075 - i * 0.015, 0.002), FRONT - 0.32, side(0, 0)[1] + y - 0.2, side(A(FRONT - 0.24), 0.1)[2] - 0.012, 0.12, 0.5))))
     kit.add('canards', 'Canards', 'body', 'Small corner fins that add grip at the front.', [0.6, 0, 0], [can, 'carbon'])
   }
@@ -520,7 +567,8 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     const slice = (chord: number, thick: number, span: number) => merge(range(0, 1, 13).map((t) => at(plate(foil(chord, thick), span / 14), 0, 0, lerp(-span / 2, span / 2, (t * 13 + 0.5) / 14))))
     const wx = Math.min(-REAR + 0.39, CAN1 + 0.02), deckX = Math.max(wx - 0.04, -REAR + 0.24), deckY = top(A(deckX), 0.55)[1]
     const hatch = CAN1 < -REAR + 0.3 // no deck: the wing stands on the roof edge
-    if (hatch && C.layered && spec.wing === 'lip') {
+    if (skin && spec.wing === 'lip') { /* the car's own spoiler is one of its panels */ }
+    else if (hatch && C.layered && spec.wing === 'lip') {
       // a deep roof spoiler: roof skin, a rear face with the high brake light, and a dark underside
       const V = range(0, 1, N(34)), long = 0.185, face = 0.052
       const skin = (k: number, v: number): P3 => { const b = cabin(bk + 0.03, lerp(rail1 + 0.02, PI - rail1 - 0.02, v)), e = Math.abs(v * 2 - 1); return [b[0] - long * k * (1 - 0.3 * e ** 4), b[1] + 0.006 - 0.012 * k * k, b[2] * (1 - 0.02 * k)] }
@@ -633,6 +681,20 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
       const on = (g: Surface, us: number[], c: (z: number, u: number) => number, up: number) => panel((u, k) => { const s = c(lerp(z0, z1, k), u), p = g(u, s), rise = spec.hood === 'cowl' && g === top && p[0] > cowl - 0.05 ? 0.002 + 0.06 * smooth(0, 1, clamp((hoodTip - 0.3 - p[0]) / (hoodTip - 0.3 - cowl), 0, 1)) * Math.max(0, 1 - Math.abs(s / 0.42) ** 5) : 0; return [p[0], p[1] + up + rise, p[2]] }, us, [0, 0.5, 1])
       const flat = (z: number, th: number) => clamp(z / (side(Math.abs(th), 1.3)[2] || 1), -0.98, 0.98)
       const roofP = (z: number, x: number) => { let a = rail1, b = PI - rail1; for (let i = 0; i < 24; i++) { const m = (a + b) / 2; if (cabin(x, m)[2] > z) a = m; else b = m } return (a + b) / 2 }
+      if (skin) { // on a measured body the stripes run from edge to edge of the hood and the roof
+        const net = shellOf(skin, () => 0, morphOf(skin.from, car))
+        const thAt = (x: number) => { let a = 0, b = PI / 2; for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if (side(m, 1.3)[0] > x) a = m; else b = m } return (a + b) / 2 }
+        const run = (part: 'hood' | 'roof') => {
+          const rim = skin.panels.find((t) => t.p === part && t.f === part && t.m === 'paint')?.r[0]; if (!rim) return []
+          const w = skin.nets[part].warp ?? 1, along = (z: number) => (Math.asin(clamp(z / w, -1, 1)) * 2) / PI
+          const ends = (z: number) => { const a = Math.abs(along(z)), x: number[] = []; rim.forEach((q, i) => { const o = rim[(i + 1) % rim.length]; if (q[0] !== o[0] && Math.min(q[0], o[0]) <= a && a <= Math.max(q[0], o[0])) x.push(lerp(q[1], o[1], (a - q[0]) / (o[0] - q[0]))) }); return [Math.max(...x) - 0.002, Math.min(...x) + 0.002] }
+          return [panel((u, k) => {
+            const z = lerp(z0, z1, k), [x0, x1] = ends(z), p = net.on[part](along(z), lerp(x0, x1, u)), hump = part === 'hood' && spec.hood === 'cowl' ? 0.06 * smooth(0, 1, clamp((hoodTip - 0.3 - p[0]) / (hoodTip - 0.3 - cowl), 0, 1)) * Math.max(0, 1 - Math.abs(z / side(thAt(p[0]), 1.3)[2] / 0.42) ** 5) : 0
+            return [p[0], p[1] + hump + 0.0035, z]
+          }, range(0, 1, N(30)), [0, 0.25, 0.5, 0.75, 1])]
+        }
+        return [...run('hood'), ...run('roof')]
+      }
       return [on(top, range(A(hoodTip), A(cowl - 0.015), N(24)), flat, 0.0035), on(cabin, range(ws - 0.005, bk + 0.005, N(14)), roofP, 0.0035), on(top, range(A(deck), A(deckEnd), N(6)), flat, 0.0035)]
     }
     kit.add('stripes', 'Racing stripes', 'body', 'Twin stripes over the hood, roof and tail.', [0, 0.72, 0], [[...lane(0.06, 0.26), ...lane(-0.26, -0.06)], 'paint2'])
