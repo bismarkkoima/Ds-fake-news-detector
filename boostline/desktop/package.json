@@ -30,7 +30,7 @@
     ],
     "compression": "maximum",
     "win": {
-      "icon": "icon.png"
+      "icon": "icon.ico"
     },
     "portable": {
       "artifactName": "Boostline.exe"

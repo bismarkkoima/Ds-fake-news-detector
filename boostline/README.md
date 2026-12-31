@@ -40,6 +40,8 @@ data, details the photos do not show are guesses, and it carries no logos.
 
 Without `android/keystore.properties` the APK is signed with the building machine's debug key: fine to try, not for a store.
 
+The app icon comes from `art/icon.jpg`; after changing it run `python3 art/icons.py` to make every Android and Windows size.
+
 ## Layout
 
 `src/engine.ts`, `src/chassis.ts` and `src/body.ts` build the geometry from settings and a car file (`src/shape.ts`). `src/trace.ts` is the photo tracing screen. `src/layouts.ts` holds firing orders and piston
