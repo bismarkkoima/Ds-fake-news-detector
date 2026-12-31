@@ -128,6 +128,8 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     const peak = await p.evaluate(() => { const t = boostline.trace, c = t.canvas.getBoundingClientRect(), v = t.view(), q = t.grips()[t.shape.shoulder.length + 4]; return [c.left + v.ox + q.x * v.k, c.top + v.oy - q.y * v.k] })
     await p.mouse.move(...peak); await p.mouse.down(); await p.mouse.move(peak[0], peak[1] - 30, { steps: 4 }); await p.mouse.up(); await settle()
     assert.ok((await high()) > top0 + 0.05, 'the measured roof follows the dragged dot'); await p.button('Show the car in 3D').click(); await p.shot('range-rover-tall')
+    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../cars/VW-Arteon-R-Line-2018.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('VW Arteon')); await settle(); await p.shot('arteon')
+    assert.equal((await g()).chassis.style, 'turbine'); assert.equal(await has('extra-carpet'), true)
     // switching cars, and a file that is not a car
     await p.button('Choose another car').click(); await p.button('Hot hatch').click(); await settle(); assert.equal((await g()).car.name, 'Hot hatch'); await p.shot('hatch')
     await p.button('Four-door sedan').click(); await settle(); await p.shot('sedan')

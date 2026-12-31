@@ -15,7 +15,7 @@ The power figures are estimates for comparing builds, not tuning advice for a re
 
 ## Car files
 
-A car is a small `.json` file, separate from the app. Two come with the app's source: `cars/Lexus-LX-2025.json` and `cars/Range-Rover-Sport-2026.json`. Press **Load a car file** on the
+A car is a small `.json` file, separate from the app. Three come with the app's source: `cars/Lexus-LX-2025.json`, `cars/Range-Rover-Sport-2026.json` and `cars/VW-Arteon-R-Line-2018.json` (needs app 1.4). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
@@ -28,6 +28,10 @@ every panel cut out along the real panel lines (`skin` in the car file, `src/ski
 steering wheel, console, seats and trims. Dragging the outline on **Edit body shape** stretches the measured body and everything in it. Its roof is
 1.77 m high, as in the photos; the maker lists 1.82 m. The straight side and the whole rear were not in the owner's photos, so freely licensed
 photos of the same model were used to measure those. No photo is part of the app, and there are no logos.
+
+The VW Arteon (2.0 TSI R-Line, the coupe built before the 2020 update) is made the same way, from photos of three Arteons. The black coupe gives
+the front, the rear, the cabin and the wheels. The doors, sills and bonnet creases were read from a white coupe and the straight side from a
+wagon, because reflections hide them on black paint. The rear seats, the boot and the underside are not in the photos, so those are guesses.
 
 ## Build
 

@@ -123,6 +123,17 @@ test('the Range Rover Sport has the size on its data sheet and brings its own ca
   assert.ok(mid('steering-wheel') > 0.3 && mid('gauges') > 0.3, 'right-hand drive')
   b.chassis.drive = 'left'; const l = make(b, car); assert.ok(mid('steering-wheel', l) < -0.3 && mid('gauges', l) < -0.3 && mid('pedals', l) < -0.3, 'and it can be switched to the left')
 })
+test('the Arteon has the size on its data sheet, its own cabin and turbine rims', () => {
+  const car = files.find((c) => c.name.startsWith('VW Arteon')), b = buildFor(car), c = make(b, car, 1), e = extent(c)
+  near(e.long, 4.862, 0.04, 'length'); near(e.wide, 1.871, 0.04, 'width'); near(e.tall, 1.435, 0.025, 'height')
+  assert.ok(car.skin.nets.hood.folds.some((f) => f.up), 'the ridges along its hood are read'); assert.equal(b.chassis.style, 'turbine')
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 262 && p < 292, `power ${p}`); assert.ok(s.to100 > 5.2 && s.to100 < 6.1, `0-100 ${s.to100}`)
+  for (const [wing, id, name] of [['lip', 'wing', 'Rear spoiler'], ['none', 'wing', 'Shaved tail edge'], ['duck', 'wing', 'Ducktail'], ['gt', 'wing-top', 'GT wing']]) {
+    b.body.wing = wing as any; const k = make(b, car); assert.equal(k.kit.parts.find((q) => q.id === id).name, name); const w = extent(k, new RegExp(`^${id}$`)); assert.ok(w.lo[0] < -2.3 && w.lo[1] > 0.9 && w.lo[1] < 1.05 && w.hi[1] < 1.5, `${name} stands on the deck: ${w.lo} ${w.hi}`)
+  }
+  const wheel = extent(c, /^steering-wheel$/); assert.ok(wheel.lo[2] + wheel.hi[2] > 0.6, 'right-hand drive')
+})
 test('a measured body stretches with its outline', () => {
   const car = files.find((c) => c.name.startsWith('Range')), size = (edit: (c: CarShape) => void) => { const s = structuredClone(car); edit(s); const v = parseShape(JSON.parse(JSON.stringify(s))); return extent(make(buildFor(v), v)) }
   const a = size(() => {})

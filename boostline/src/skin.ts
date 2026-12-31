@@ -134,6 +134,14 @@ export function skinPanel(body: Shell, t: SkinPanel, N: (n: number) => number): 
   if (t.k === 'mesh') return { g: lattice(f!, rings[0], pattern(rings[0], t.pat ?? 'hex', t.s ?? 0.03), t.w ?? 0.004, t.thick || 0.008, t.lift, flip), twin }
   return { g: cutPanel(f!, rings, { du: (body.fine[t.f!] ? 0.2 : 0.56) / N(12), dv: 0.26 / N(12), lift: t.lift, thick: t.thick, flip, creases: body.creases[t.f!] }), twin }
 }
+/** For a measured car whose roof slopes down to a deck, as on a coupe: points on the deck, and x of its rear edge for each z. Null when the back is upright. */
+export function sloping(body: Shell, side: Surface, rear: number): { deck: (x: number, z: number) => P3; edge: (z: number) => number; half: number } | null {
+  const m = body.move, deck = (x: number, z: number): P3 => { const q = m ? m.back(x) : x, p: P3 = [q, body.over(q, z), z]; return m ? m.at(p) : p }
+  let top = 0; for (let x = -1.6; x < 0.6; x += 0.1) top = Math.max(top, deck(x, 0)[1])
+  if (top - deck(-rear + 0.5, 0)[1] < 0.2) return null
+  const line = Array.from({ length: 60 }, (_, i) => side(PI - i * 0.022, 1)).map((p): [number, number] => [Math.abs(p[2]), p[0]]).sort((a, b) => a[0] - b[0])
+  return { deck, edge: (z) => alongLine(line, Math.abs(z)), half: 0.605 }
+}
 /** Runs of bars that cover an outline: honeycomb, long flat loops, crossed bars or level fins. */
 export function pattern(ring: Line, pat: string, s: number): Line[] {
   const a0 = Math.min(...ring.map((p) => p[0])), a1 = Math.max(...ring.map((p) => p[0])), b0 = Math.min(...ring.map((p) => p[1])), b1 = Math.max(...ring.map((p) => p[1])), out: Line[] = []

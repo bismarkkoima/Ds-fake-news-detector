@@ -1,7 +1,7 @@
 import { G, PI, P3, Surface, at, box, clamp, curve, cyl, ellipse, lerp, merge, mirrorZ, normalAt, outline, pair, panel, patch, plate, poly, range, smooth, tube, turned } from './geo'
 import { Kit, Mat } from './kit'
 import { COUPE, CarShape, Sheet, fitter } from './shape'
-import { CABIN, Shell, Skin, bulgeOf, morphOf, shell as shellOf, skinParts, skinSurfaces } from './skin'
+import { CABIN, Shell, Skin, bulgeOf, morphOf, shell as shellOf, skinParts, skinSurfaces, sloping } from './skin'
 import * as THREE from 'three'
 
 /** The reference coupe every system under the skin is drawn for; car.ts then fits them to the chosen car. */
@@ -367,9 +367,11 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     hoodParts.push([lift, hoodMat], [mouthB, 'black'])
   }
   if (spec.pins) hoodParts.push([pair(merge([hoodTip - 0.13].map((x) => { const b = top(A(x), 0.62); return merge([at(cyl(0.024, 0.004, 'y', 22), b[0], b[1] + 0.004, b[2]), at(cyl(0.006, 0.022, 'y', 10), b[0], b[1] + 0.012, b[2]), at(cyl(0.003, 0.05, 'z', 8), b[0], b[1] + 0.014, b[2])]) }))), 'chrome'])
+  /** A measured car whose roof runs down to a deck: height of the deck and where its rear edge lies. */
+  const fast = skin ? sloping(shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car)), side, REAR) : null
   if (skin) {
     const body: Shell = shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car))
-    for (const p of skinParts(skin, body, N, (t) => (t.p !== 'wing' || spec.wing === 'lip') && (t.p !== 'mirror' || !race) && (t.when !== 'grille' || spec.bumper === 'stock') && (!CABIN.includes(t.p) || brings.has(t.p)), spec.bumper === 'stock' ? null : spec.bumper, swap)) {
+    for (const p of skinParts(skin, body, N, (t) => (t.p !== 'wing' || spec.wing === 'lip' || (!!fast && !['none', 'duck'].includes(spec.wing))) && (t.p !== 'mirror' || !race) && (t.when !== 'grille' || spec.bumper === 'stock') && (!CABIN.includes(t.p) || brings.has(t.p)), spec.bumper === 'stock' ? null : spec.bumper, swap)) {
       const own: Mat | null = p.id === 'hood' ? hoodMat : p.id === 'wing' ? wingMat : p.id === 'roof' && spec.roofCarbon ? 'carbon' : null
       kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list.map(([g, m]) => [g, own && m === 'paint' ? own : m] as [G, Mat]), ...(p.id === 'hood' ? hoodParts : []))
     }
@@ -541,10 +543,10 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     kit.add('skirts', 'Side skirts', 'body', 'Seal the gap between car and road so air cannot slip under from the sides.', [0, -0.35, 0], [pair(skirt), spec.skirts === 'race' ? 'carbon' : 'paint'])
   }
   if (spec.diffuser !== 'none') {
-    const rx = -REAR, deep = spec.diffuser === 'race' ? 1.35 : 1
-    const fins = (deep > 1 ? [-0.48, -0.32, -0.16, 0, 0.16, 0.32, 0.48] : [-0.36, -0.18, 0, 0.18, 0.36]).map((z) => at(plate(poly([[-0.05 * (deep - 1) * 3, 0.01], [0.3, 0.02], [0.3, -0.035], [0.02 - 0.05 * (deep - 1) * 3, -0.05 * deep]]), 0.008), rx + 0.07, C.sill + 0.025, z))
+    const low = side(PI, 0), rx = fast ? low[0] - 0.01 : -REAR, ry = fast ? low[1] - 0.012 : C.sill, deep = spec.diffuser === 'race' ? 1.35 : 1
+    const fins = (deep > 1 ? [-0.48, -0.32, -0.16, 0, 0.16, 0.32, 0.48] : [-0.36, -0.18, 0, 0.18, 0.36]).map((z) => at(plate(poly([[-0.05 * (deep - 1) * 3, 0.01], [0.3, 0.02], [0.3, -0.035], [0.02 - 0.05 * (deep - 1) * 3, -0.05 * deep]]), 0.008), rx + 0.07, ry + 0.025, z))
     kit.add('diffuser', 'Rear diffuser', 'body', 'Slows the air leaving from under the car, which pulls the back end down.', [-0.6, -0.35, 0],
-      [[...fins, at(box(0.34, 0.01, 0.95), rx + 0.23, C.sill + 0.03, 0, 0, 0, -0.08)], deep > 1 ? 'carbon' : 'black'])
+      [[...fins, at(box(0.34, 0.01, 0.95), rx + 0.23, ry + 0.03, 0, 0, 0, -0.08)], deep > 1 ? 'carbon' : 'black'])
   }
   if (spec.canards && skin) { // fins that follow the corner of the measured bumper
     const fin = (y: number, w: number) => {
@@ -557,7 +559,13 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     kit.add('canards', 'Canards', 'body', 'Small corner fins that add grip at the front.', [0.6, 0, 0], [can, 'carbon'])
   }
   // ---- wing
-  if (spec.wing !== 'none') {
+  if (fast && (spec.wing === 'none' || spec.wing === 'duck')) {
+    const up = spec.wing === 'duck' ? 0.085 : 0, half = fast.half
+    const blade = (k: number, v: number): P3 => { const z = lerp(-half, half, v), x = fast.edge(z) - 0.012 + 0.3 * (1 - k), d = fast.deck(x, z); return [d[0], d[1] + 0.004 + up * k * k * (1 - 0.8 * Math.abs(v * 2 - 1) ** 5), d[2]] }
+    const V = range(0, 1, N(40)), back = panel((j, v) => { const p = blade(1, v), z = lerp(-half, half, v); return [p[0] + 0.02 * j, lerp(p[1], fast.deck(p[0], z)[1] - 0.085, j), z] }, range(0, 1, 4), V)
+    const ends = (v: number, m: number) => panel((k, j) => { const p = blade(k, v); return [p[0], p[1] - (0.035 + up * k * 0.2) * j, p[2] + m * 0.022 * j] }, range(0, 1, 12), range(0, 1, 3))
+    kit.add('wing', up ? 'Ducktail' : 'Shaved tail edge', 'body', up ? 'A raised edge that breaks the airflow cleanly off the tail.' : 'The tail without its spoiler.', [-0.5, 0.75, 0], [[panel(blade, range(0, 1, 12), V), back, ends(0, -1), ends(1, 1)], up ? wingMat : 'paint'])
+  } else if (spec.wing !== 'none') {
     const foil = (chord: number, thick: number) => {
       const pts: [number, number][] = []
       for (const t of range(0, 1, 14)) pts.push([-t * chord, thick * 2.6 * (Math.sqrt(t) - t) * 0.55 + 0.1 * chord * t * t])
@@ -566,7 +574,7 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     }
     const slice = (chord: number, thick: number, span: number) => merge(range(0, 1, 13).map((t) => at(plate(foil(chord, thick), span / 14), 0, 0, lerp(-span / 2, span / 2, (t * 13 + 0.5) / 14))))
     const wx = Math.min(-REAR + 0.39, CAN1 + 0.02), deckX = Math.max(wx - 0.04, -REAR + 0.24), deckY = top(A(deckX), 0.55)[1]
-    const hatch = CAN1 < -REAR + 0.3 // no deck: the wing stands on the roof edge
+    const hatch = !fast && CAN1 < -REAR + 0.3 // no deck: the wing stands on the roof edge
     if (skin && spec.wing === 'lip') { /* the car's own spoiler is one of its panels */ }
     else if (hatch && C.layered && spec.wing === 'lip') {
       // a deep roof spoiler: roof skin, a rear face with the high brake light, and a dark underside
@@ -587,11 +595,11 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
         [panel((u, v) => { const big = spec.wing === 'duck' ? 2.1 : 1, b = top(A(-REAR + 0.27 - 0.09 * v), u); return [b[0] - 0.05 * v * big, b[1] + 0.002 + 0.055 * big * v * v * (1 - 0.6 * Math.abs(u) ** 4), b[2]] }, range(-0.95, 0.95, N(36)), range(0, 1, 6)), wingMat])
     else {
       const swan = spec.wing === 'swan', gt = spec.wing === 'gt' || swan, h = hatch ? 0.1 : gt ? 0.33 : 0.21, span = (gt ? 1.62 : 1.42) * (WIDE / 0.885), ch = gt ? 0.29 : 0.24
-      const x = hatch ? C.roofR - 0.12 : wx, base = hatch ? cabin(C.roofR + 0.02, PI / 2)[1] - 0.02 : deckY
+      const x = hatch ? C.roofR - 0.12 : fast ? fast.edge(0) + 0.2 : wx, base = hatch ? cabin(C.roofR + 0.02, PI / 2)[1] - 0.02 : fast ? fast.deck(x - 0.1, 0.42)[1] : deckY
       const stand = (z: number) => swan ? at(plate(poly([[0.1, -0.02], [-0.04, -0.02], [0.02, h * 0.55], [0.03, h + 0.06], [-0.13, h + 0.075], [-0.13, h + 0.05], [-0.0, h + 0.1], [0.09, h + 0.09]].slice(0, 4).concat([[-0.12, h + 0.045], [-0.12, h + 0.075], [0.06, h + 0.105], [0.09, h * 0.6]]) as any), 0.012, 0.002), x, base, z)
         : at(plate(poly([[0.05, -0.02], [-0.13, -0.02], [-0.2, h - 0.01], [-0.06, h + 0.005]]), 0.012, 0.002), x, base, z)
       const end = (s: number) => at(plate(poly([[0.03, -0.045], [-ch - 0.01, -0.05], [-ch - 0.05, 0.055], [0.0, 0.035]]), 0.012, 0.002), x - 0.02, base + h, (s * span) / 2)
-      kit.add('wing', swan ? 'Swan-neck wing' : gt ? 'GT wing' : 'Street wing', 'body', swan ? 'Hangs from above, so the underside, which does most of the work, stays clean.' : 'An upside-down aircraft wing: the faster you go, the harder it presses the rear tyres into the road.', [-0.45, 0.95, 0],
+      kit.add(fast ? 'wing-top' : 'wing', swan ? 'Swan-neck wing' : gt ? 'GT wing' : 'Street wing', 'body', swan ? 'Hangs from above, so the underside, which does most of the work, stays clean.' : 'An upside-down aircraft wing: the faster you go, the harder it presses the rear tyres into the road.', [-0.45, 0.95, 0],
         [[at(slice(ch, 0.05, span), x - 0.02, base + h, 0, 0, 0, -0.08), ...(gt ? [at(slice(0.09, 0.02, span), x - ch - 0.0, base + h + 0.055, 0, 0, 0, -0.35)] : []), end(1), end(-1)], wingMat], [[stand(0.42), stand(-0.42)], gt ? 'alu' : 'paint'])
     }
   }
