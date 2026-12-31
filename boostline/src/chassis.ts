@@ -1,10 +1,10 @@
 import { G, P3, PI, around, at, box, cyl, gear, lerp, merge, mirrorZ, outline, pair, plate, poly, range, spring, taper, tube, turned } from './geo'
 import * as THREE from 'three'
 import { CAR } from './body'
-import { Kit, Part } from './kit'
+import { Kit, Mat, Part } from './kit'
 
 export interface ChassisSpec {
-  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'mesh' | 'turbofan' | 'steel'; tyre: number
+  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'mesh' | 'turbofan' | 'steel'; tyre: number
   tip: 'hidden' | 'single' | 'dual' | 'quad' | 'centre' | 'side'; harness: boolean; twoTone: boolean; seats: number; rhd: boolean; screens: boolean; awd: boolean
   brake: 'stock' | 'sport' | 'race'
   exhaust: 'stock' | 'sport' | 'race'
@@ -42,7 +42,27 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
     f.computeVertexNormals()
     return f
   }
+  /** A flat-faced bar along a bent line: [out from the hub, sideways, half width], all as fractions of the rim. */
+  const bar = (line: P3[], drop: number, deep: number) => {
+    const pts: P3[] = [], idx: number[] = [], rows: P3[] = [], R = r - 0.012
+    line.slice(1).forEach((b, i) => { const a = line[i]; for (const t of range(0, 1, 6)) if (t || !i) rows.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]) })
+    rows.forEach(([x, y, w], i) => {
+      const p = rows[Math.max(0, i - 1)], q = rows[Math.min(rows.length - 1, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]), nx = -(q[1] - p[1]) / l, ny = (q[0] - p[0]) / l
+      const put = (k: number, d: number): P3 => { const u = (x + nx * w * k) * R, v = (y + ny * w * k) * R; return [u, v, lerp(hub, face, Math.min(1, Math.max(0, (Math.hypot(u, v) - 0.045) / (R - 0.045))) ** 1.8) - drop - d] }
+      pts.push(put(-1, deep), put(-1, 0.002), put(-0.82, 0), put(0.82, 0), put(1, 0.002), put(1, deep))
+    })
+    for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < 6; j++) { const a = i * 6 + j, b = i * 6 + ((j + 1) % 6); idx.push(a, a + 6, b, b, a + 6, b + 6) }
+    for (const e of [0, (rows.length - 1) * 6]) idx.push(...(e ? [e, e + 1, e + 5, e + 1, e + 4, e + 5, e + 1, e + 2, e + 4, e + 2, e + 3, e + 4] : [0, 5, 1, 1, 5, 4, 1, 4, 2, 2, 4, 3]))
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3)); g.setIndex(idx)
+    const f = g.toNonIndexed(); f.computeVertexNormals(); return f
+  }
+  // twin: every arm is a pair of polished double bars over a black body
+  const fold = 6 / spokes, both = (l: P3[]) => [l, l.map(([x, y, w]) => [x, -y, w] as P3)].map((q) => q.map(([x, y, w]) => { const a = Math.atan2(y, x) * fold, d = Math.hypot(x, y); return [d * Math.cos(a), d * Math.sin(a), w * Math.min(1, fold)] as P3 }))
+  const twin = style === 'twin'
+  const dark = twin ? around(merge(both([[1.0, 0.222, 0.098], [0.4, 0.082, 0.062], [0.2, 0.04, 0.045]]).map((l) => bar(l, 0.007, 0.024))), spokes, 'z', PI / 2 + PI / spokes) : null
   const arms = (): G => {
+    if (twin) return merge([around(merge([...both([[0.985, 0.282, 0.036], [0.4, 0.115, 0.027], [0.27, 0.058, 0.024], [0.15, 0.03, 0.026]]), ...both([[0.99, 0.155, 0.04], [0.42, 0.045, 0.021], [0.33, 0.036, 0.004]])].map((l) => bar(l, 0, 0.012))), spokes, 'z', PI / 2 + PI / spokes),
+      turned([[r - 0.02, face - 0.004], [r - 0.02, face + 0.002], [r - 0.004, face + 0.006], [r - 0.002, face - 0.004]].reverse() as any, 'z', seg), turned([[0.03, hub - 0.004], [0.034, hub + 0.0015], [0.046, hub + 0.0015], [0.05, hub - 0.006]].reverse() as any, 'z', 48)])
     const n = spokes, step = PI / n
     if (style === 'split') return around(merge([spoke(0.8, step * 0.42, 2.1), spoke(0.8, -step * 0.42, 2.1)]), n, 'z', PI / 2)
     if (style === 'mesh') return merge([around(spoke(0.4, step * 1.05), n * 2, 'z', PI / 2), around(spoke(0.4, -step * 1.05), n * 2, 'z', PI / 2)])
@@ -59,7 +79,7 @@ export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: numb
   }
   const hubG = turned([[0.02, hub - 0.05], [0.072, hub - 0.05], [0.074, hub - 0.012], [0.062, hub - 0.002], [0.034, hub + 0.001], [0.032, hub + 0.012], [0, hub + 0.014]], 'z', 32)
   const nut = at(cyl(0.0095, 0.018, 'z', 6), 0.052, 0, hub + 0.002)
-  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), nuts: around(nut, 5, 'z') }
+  return { tyre, barrel: merge([barrel, hubG]), arms: arms(), dark, nuts: around(twin ? at(cyl(0.0095, 0.018, 'z', 6), 0.066, 0, hub - 0.004) : nut, twin ? spokes : 5, 'z', twin ? PI / 2 : 0) }
 }
 
 export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
@@ -74,7 +94,7 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
     const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g))
     const front = x > 0
     const wheel = kit.add('wheel-' + id, label + ' wheel', 'wheels', 'Alloy rim and radial tyre. A bigger rim leaves room for bigger brakes; the tyre is the only thing touching the road.', [0, 0, 1.15 * side],
-      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : 'rim'], [f(W.arms), 'rim'], [f(W.nuts), 'chrome'])
+      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : 'rim'], [f(W.arms), 'rim'], [f(W.nuts), 'chrome'], ...(W.dark ? [[f(W.dark), s.twoTone ? 'gloss' : 'rim'] as [G, Mat]] : []))
     wheel.inner.position.set(x, Y, T * side)
     spin.push(wheel)
     const holes: G[] = []

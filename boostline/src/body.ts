@@ -445,7 +445,15 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     return w
   }
   const solid = C.slats > 0 && spec.bumper === 'stock'
-  const slats: G[] = solid
+  // a set-back mouth (layered nose) gets a real woven grid or a bare intercooler core, cut to the shape of the opening
+  const inside = (u: number, v: number) => { let c = false; mouth.forEach((p, i) => { const q = mouth[(i + 1) % mouth.length]; if (p[1] > v !== q[1] > v && u < ((q[0] - p[0]) * (v - p[1])) / (q[1] - p[1]) + p[0]) c = !c }); return c }
+  const weave = (): G[] => range(-34, 34, 68).flatMap((i) => [1, -1].flatMap((q) => {
+    const runs: P3[][] = [[]]
+    for (const v of range(v0, v1, 36)) { const u = i * 0.024 + (v - v0) * 0.34 * q; if (inside(u * 1.09, v * 1.02 + 0.004)) { const p = side(u, v); runs.at(-1)!.push([p[0] - 0.012, p[1], p[2]]) } else if (runs.at(-1)!.length) runs.push([]) }
+    return runs.filter((r) => r.length > 2).map((r) => tube(r, 0.0032, r.length, 4))
+  }))
+  const core = (): G[] => range(v0 + 0.03, v1 - 0.03, 26).map((v, i) => { const w = widthAt(mouth, v) * 0.96; return bead((u, k) => { const p = side(u, k); return [p[0] - 0.04, p[1], p[2]] }, range(-w, w, 14).map((u) => [u, v] as [number, number]), i % 5 ? 0.007 : 0.014, 0.008, -1) })
+  const slats: G[] = C.layered && spec.bumper !== 'stock' ? (spec.bumper === 'mesh' ? weave() : core()) : solid
     ? (() => {
       const at = range(0, 1, C.slats - 1).map((t) => { const v = lerp(v0 + (C.loops ? 0.13 : 0.05), v1 - 0.035, t); return { v, w: widthAt(mouth, v) * (C.loops ? 0.93 : 0.97) } }), thick = (C.loops ? 0.42 : 0.5) * ((v1 - v0) / C.slats) * (shoulder(FRONT) - C.sillF)
       // the two bars of a loop end at the same place
@@ -461,7 +469,7 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   const fromFile = gridSheets
   if (fromFile.length && spec.bumper === 'stock') kit.add('grille', 'Front grille', 'body', 'Lets air through to the intercooler and radiator, and keeps stones out.', [0.95, -0.05, 0], ...fromFile)
   else kit.add('grille', 'Front grille', 'body', 'Lets air through to the intercooler and radiator, and keeps stones out.', [0.95, -0.05, 0],
-    [[patch(side, outline(mouth, 90, C.slats ? 0.12 : 0.35), C.slats ? 0.009 : 0.003, -1, 12), ...(C.layered ? [] : [ducts])], 'black'], [slats, solid ? 'steel' : 'trim'])
+    ...(C.layered ? [] : [[[patch(side, outline(mouth, 90, C.slats ? 0.12 : 0.35), C.slats ? 0.009 : 0.003, -1, 12), ducts], 'black'] as [G[], Mat]]), [slats, solid || (C.layered && spec.bumper === 'open') ? 'steel' : 'trim'])
   // ---- details described by the car file
   let k0 = 0
   for (const [name, d] of drawn) kit.add(`sheet-${k0++}`, name, d.list.every(([, m]) => m === 'lens' || m === 'redlens' || m === 'amber') ? 'glass' : 'body', 'A panel that belongs to this car.', d.at === 'front' ? [0.95, 0, 0] : [-0.95, 0.05, 0], ...d.list)
