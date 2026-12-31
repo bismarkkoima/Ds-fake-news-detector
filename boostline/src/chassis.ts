@@ -1,0 +1,246 @@
+import { G, P3, PI, around, at, box, cyl, gear, lerp, merge, mirrorZ, outline, pair, plate, poly, range, spring, taper, tube, turned } from './geo'
+import * as THREE from 'three'
+import { CAR } from './body'
+import { Kit, Part } from './kit'
+
+export interface ChassisSpec {
+  rim: number; spokes: number; dish: number; ride: number
+  brake: 'stock' | 'sport' | 'race'
+  exhaust: 'stock' | 'sport' | 'race'
+  nitrous: number
+  cage: boolean
+}
+export interface Mounts { rear: number; exhaustOut: P3; engineW: number }
+
+const TYRE = 0.325
+
+export function wheelGeo(rimInch: number, spokes: number, dish: number, hi: number) {
+  const r = (rimInch * 0.0254) / 2 + 0.008, w = 0.118
+  const seg = Math.round(56 * hi)
+  const tyre = turned([[r, -w + 0.012], [r + 0.012, -w], [lerp(r, TYRE, 0.55), -w - 0.004], [TYRE - 0.014, -w + 0.008], [TYRE - 0.002, -w + 0.026],
+    [TYRE, -0.068], [TYRE - 0.007, -0.066], [TYRE - 0.007, -0.056], [TYRE, -0.054], [TYRE, -0.024], [TYRE - 0.007, -0.022], [TYRE - 0.007, -0.012], [TYRE, -0.01],
+    [TYRE, 0.01], [TYRE - 0.007, 0.012], [TYRE - 0.007, 0.022], [TYRE, 0.024], [TYRE, 0.054], [TYRE - 0.007, 0.056], [TYRE - 0.007, 0.066], [TYRE, 0.068],
+    [TYRE - 0.002, w - 0.026], [TYRE - 0.014, w - 0.008], [lerp(r, TYRE, 0.55), w + 0.004], [r + 0.012, w], [r, w - 0.012]], 'z', seg)
+  const barrel = turned([[r - 0.028, -w + 0.02], [r + 0.002, -w + 0.006], [r + 0.004, -w + 0.014], [r - 0.012, -w + 0.03], [r - 0.03, -0.03], [r - 0.03, 0.05], [r - 0.012, w - 0.03], [r + 0.004, w - 0.014], [r + 0.003, w - 0.003], [r - 0.012, w - 0.004], [r - 0.02, w - 0.018]], 'z', seg)
+  // spokes: a tapered beam that bows from the hub to the rim lip
+  const face = w - 0.022, hub = face - dish / 1000
+  const spoke = (() => {
+    const wide = Math.min(0.05, (0.72 * 2 * PI * 0.07) / spokes) , out = Math.min(0.075, (1.5 * r) / spokes)
+    const pts: P3[] = []
+    const g = new THREE.BufferGeometry(), idx: number[] = [], M = 10
+    for (const t of range(0, 1, M)) {
+      const rad = lerp(0.045, r - 0.014, t), z = lerp(hub, face, t ** 1.8), half = lerp(wide, out * 0.62, t ** 0.8) * (0.5 - 0.12 * Math.sin(t * PI)), d = lerp(0.036, 0.022, t)
+      pts.push([rad, -half, z - d], [rad, -half, z - 0.006], [rad, -half * 0.45, z], [rad, half * 0.45, z], [rad, half, z - 0.006], [rad, half, z - d])
+    }
+    for (let i = 0; i < M; i++) for (let j = 0; j < 6; j++) {
+      const a = i * 6 + j, b = i * 6 + ((j + 1) % 6)
+      idx.push(a, a + 6, b, b, a + 6, b + 6)
+    }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts.flat(), 3))
+    g.setIndex(idx)
+    const f = g.toNonIndexed()
+    f.computeVertexNormals()
+    return f
+  })()
+  const hubG = turned([[0.02, hub - 0.05], [0.072, hub - 0.05], [0.074, hub - 0.012], [0.062, hub - 0.002], [0.034, hub + 0.001], [0.032, hub + 0.012], [0, hub + 0.014]], 'z', 32)
+  const nut = at(cyl(0.0095, 0.018, 'z', 6), 0.052, 0, hub + 0.002)
+  return { tyre, rim: merge([barrel, around(spoke, spokes, 'z', PI / 2), hubG]), nuts: around(nut, 5, 'z') }
+}
+
+export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
+  const spin: Part[] = []
+  const Y = CAR.axleY, T = CAR.track
+  const corners = [['fr', 'Front right', CAR.front, 1], ['fl', 'Front left', CAR.front, -1], ['rr', 'Rear right', CAR.rear, 1], ['rl', 'Rear left', CAR.rear, -1]] as const
+  const W = wheelGeo(s.rim, s.spokes, s.dish, hi)
+  const discR = { stock: 0.142, sport: 0.165, race: 0.182 }[s.brake]
+  const low = s.ride / 1000
+
+  for (const [id, label, x, side] of corners) {
+    const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g))
+    const front = x > 0
+    const wheel = kit.add('wheel-' + id, label + ' wheel', 'wheels', 'Alloy rim and radial tyre. A bigger rim leaves room for bigger brakes; the tyre is the only thing touching the road.', [0, 0, 1.15 * side],
+      [f(W.tyre), 'rubber'], [f(W.rim), 'rim'], [f(W.nuts), 'chrome'])
+    wheel.inner.position.set(x, Y, T * side)
+    spin.push(wheel)
+    const holes: G[] = []
+    for (let i = 0; i < 24; i++) for (const q of [0.72, 0.84]) {
+      const a = ((i + (q > 0.8 ? 0.5 : 0)) / 24) * 2 * PI
+      holes.push(at(cyl(0.0035, 0.031, 'z', 6), Math.cos(a) * discR * q, Math.sin(a) * discR * q, -0.015))
+    }
+    const disc = kit.add('disc-' + id, label + ' brake disc', 'brakes', 'The pads squeeze this iron disc to slow the wheel. The holes shed heat and water.', [0, 0, 0.82 * side],
+      [f(merge([turned([[discR * 0.58, -0.028], [discR, -0.028], [discR, -0.018]], 'z', 48), turned([[discR, -0.012], [discR, -0.002], [discR * 0.58, -0.002]], 'z', 48), around(at(box(discR * 0.4, 0.004, 0.007), discR * 0.79, 0, -0.015), 28, 'z')])), 'steel'],
+      [f(merge([turned([[0.03, 0.028], [0.07, 0.028], [discR * 0.58, 0.0], [discR * 0.58, -0.02]], 'z', 32), ...(s.brake === 'stock' ? [] : holes)])), 'iron'])
+    disc.inner.position.set(x, Y, (T - 0.05) * side)
+    spin.push(disc)
+    const pots = s.brake === 'stock' ? 1 : s.brake === 'sport' ? 2 : 3
+    const caliperShape = new THREE.Shape()
+    const a0 = front ? PI - 0.62 : -0.62, a1 = a0 + 1.24
+    caliperShape.absarc(0, 0, discR + 0.022, a0, a1, false)
+    caliperShape.absarc(0, 0, discR * 0.62, a1, a0, true)
+    const cal = merge([at(plate(caliperShape, 0.075, 0.006), 0, 0, -0.015), ...range(-0.35, 0.35, Math.max(1, pots - 1)).map((d) => {
+      const a = PI * (front ? 1 : 0) + (pots === 1 ? 0 : d)
+      return at(cyl(0.017, 0.012, 'z', 18), Math.cos(a) * discR * 0.84, Math.sin(a) * discR * 0.84, 0.024)
+    })])
+    kit.add('caliper-' + id, label + ' brake caliper', 'brakes', 'Holds the pistons that push the pads onto the disc.', [front ? -0.2 : 0.2, 0.12, 0.9 * side], [f(at(cal, x, Y, T - 0.05)), 'red'])
+
+    // hub, arms, coilover
+    const z = T - 0.1, inner = 0.36
+    kit.add('hub-' + id, label + ' hub', 'suspension', 'Holds the wheel bearing. The arms, brakes and wheel all mount to it.', [0, 0, 0.62 * side],
+      [f(merge([at(cyl(0.05, 0.07, 'z', 24), x, Y, z), at(box(0.05, 0.24, 0.035, 0.012), x, Y, z - 0.03), at(cyl(0.032, 0.09, 'z', 20), x, Y, z + 0.06)])), 'iron'])
+    const arm = (y: number, yi: number, spread: number, r: number): G => merge([
+      tube([[x, y, z - 0.03], [x + spread * 0.6, lerp(y, yi, 0.5), lerp(z, inner, 0.5)], [x + spread, yi, inner]], r, 14, 8),
+      tube([[x, y, z - 0.03], [x - spread * 0.6, lerp(y, yi, 0.5), lerp(z, inner, 0.5)], [x - spread, yi, inner]], r, 14, 8),
+      at(cyl(r * 1.7, 0.05, 'x', 14), x + spread, yi, inner), at(cyl(r * 1.7, 0.05, 'x', 14), x - spread, yi, inner), at(cyl(r * 1.5, 0.04, 'y', 14), x, y, z - 0.03)])
+    kit.add('arm-low-' + id, label + ' lower arm', 'suspension', 'Keeps the wheel in line while it moves up and down.', [0, -0.35, 0.42 * side], [f(arm(Y - 0.11, Y - 0.1 - low * 0.5, 0.15, 0.015)), 'alu'])
+    kit.add('arm-up-' + id, label + ' upper arm', 'suspension', 'Works with the lower arm to keep the tyre flat on the road in corners.', [0, 0.32, 0.42 * side], [f(arm(Y + 0.12, Y + 0.13 - low * 0.5, 0.1, 0.011)), 'alu'])
+    const len = 0.36 - low * 0.8, off = front ? 0.05 : -0.05
+    const coil = (g: G) => { // leans inwards towards the top mount
+      const c = g.clone()
+      c.rotateX(-0.2)
+      return at(c, x + off, Y - 0.07, z - 0.09)
+    }
+    kit.add('coilover-' + id, label + ' coilover', 'suspension', 'A spring with a shock absorber through its middle. The spring carries the car; the shock stops it bouncing. Screw it down to lower the car.', [0, 0.55, 0.35 * side],
+      [f(coil(at(spring(0.046, len * 0.66, 0.0065, 6.5, 16), 0, len * 0.3, 0))), 'yellow'],
+      [f(coil(merge([at(cyl(0.024, len * 0.5, 'y', 20), 0, len * 0.27, 0), at(cyl(0.052, 0.012, 'y', 24), 0, len * 0.29, 0), at(cyl(0.05, 0.014, 'y', 24), 0, len * 0.97, 0), at(cyl(0.062, 0.02, 'y', 24), 0, len + 0.02, 0)]))), 'blue'],
+      [f(coil(at(cyl(0.009, len * 0.55, 'y', 12), 0, len * 0.72, 0))), 'chrome'])
+  }
+  const bar = (x: number, d: number) => tube([[x + d, 0.27, -0.6], [x + d, 0.29, -0.5], [x + d * 2, 0.33, -0.4], [x + d * 2, 0.33, 0.4], [x + d, 0.29, 0.5], [x + d, 0.27, 0.6]], 0.012, 40, 8)
+  kit.add('swaybars', 'Anti-roll bars', 'suspension', 'Link left and right wheels so the car leans less in corners.', [0, -0.45, 0], [[bar(CAR.front, 0.13), bar(CAR.rear, -0.13)], 'red'])
+  kit.add('strut-brace', 'Strut brace', 'suspension', 'Ties the two front towers together so the body flexes less.', [0, 0.85, 0],
+    [[at(tube([[0, 0.0, -0.46], [-0.05, 0.03, -0.3], [-0.05, 0.03, 0.3], [0, 0, 0.46]], 0.013, 30, 10), CAR.front - 0.24, 0.72, 0), at(box(0.1, 0.01, 0.1), CAR.front - 0.24, 0.715, 0.48), at(box(0.1, 0.01, 0.1), CAR.front - 0.24, 0.715, -0.48)], 'blue'])
+
+  // steering
+  const rx = CAR.front - 0.2
+  kit.add('rack', 'Steering rack', 'steering', 'Turns the spin of the steering wheel into a side-to-side push on the front wheels.', [0, -0.3, 0],
+    [[at(cyl(0.024, 0.62, 'z', 18), rx, 0.245, 0), at(cyl(0.032, 0.09, 'y', 16), rx, 0.27, -0.2)], 'alu'],
+    [pair(at(turned(range(0, 8, 32).map((t) => [0.024 + 0.006 * Math.cos(t * 2 * PI) - t * 0.0012, t * 0.013] as [number, number]), 'z', 16), rx, 0.245, 0.31)), 'rubber'],
+    [pair(tube([[rx, 0.245, 0.41], [rx + 0.03, 0.26, 0.55], [rx + 0.07, 0.275, 0.63]], 0.009, 10, 8)), 'steel'])
+  const col: P3[] = [[rx, 0.3, -0.2], [0.85, 0.47, -0.3], [0.62, 0.68, -0.37], [0.32, 0.755, -0.37]]
+  kit.add('column', 'Steering column', 'steering', 'Links the steering wheel to the rack. It folds up in a crash.', [-0.1, 0.35, -0.2], [tube(col, 0.012, 30, 10), 'steel'])
+  const sw = merge([new THREE.TorusGeometry(0.168, 0.015, 12, 48), at(cyl(0.045, 0.03, 'z', 24), 0, 0, 0.0)])
+  const swSp = merge([0, PI * 0.5 + 0.5, PI * 1.5 - 0.5].map((a) => at(box(0.032, 0.15, 0.006, 0.003), -Math.sin(a + PI) * 0.09, Math.cos(a + PI) * 0.09, 0, 0, 0, a + PI)))
+  const swAt = (g: G) => { g.rotateY(-PI / 2); g.rotateZ(-0.32); return at(g, 0.29, 0.77, -0.37) }
+  kit.add('steering-wheel', 'Steering wheel', 'steering', 'Deep-dish three-spoke wheel.', [-0.25, 0.55, -0.1], [swAt(sw), 'cloth'], [swAt(swSp), 'alu'])
+
+  // cooling
+  const core = (w: number, h: number, d: number, rows: number) => {
+    const g: G[] = []
+    for (let i = 0; i < rows; i++) g.push(at(box(d, (h / rows) * 0.36, w, 0.001), 0, lerp(-h / 2, h / 2, (i + 0.5) / rows), 0))
+    for (let i = 0; i < 40 * hi; i++) g.push(at(new THREE.BoxGeometry(d * 0.85, h, 0.0015), 0, 0, lerp(-w / 2, w / 2, (i + 0.5) / (40 * hi)), 0, 0, 0))
+    return merge(g)
+  }
+  kit.add('radiator', 'Radiator', 'cooling', 'Hot coolant from the engine passes through thin tubes here and gives its heat to the air.', [0.45, 0.35, 0],
+    [at(core(0.6, 0.34, 0.03, 16), 1.79, 0.46, 0), 'alu'], [[at(box(0.05, 0.36, 0.045, 0.012), 1.79, 0.46, 0.32), at(box(0.05, 0.36, 0.045, 0.012), 1.79, 0.46, -0.32), at(cyl(0.022, 0.03, 'y', 16), 1.79, 0.65, -0.32)], 'black'])
+  const blade = at(box(0.004, 0.1, 0.042, 0.002), 0, 0.075, 0, 0, 0.55, 0)
+  const fans = kit.add('fans', 'Cooling fans', 'cooling', 'Pull air through the radiator when the car is slow or stopped.', [0.1, 0.45, 0],
+    [[0.155, -0.155].flatMap((z) => [at(turned([[0.142, -0.02], [0.147, -0.02], [0.147, 0.02], [0.142, 0.02]], 'x', 40), 1.74, 0.46, z), at(cyl(0.032, 0.04, 'x', 20), 1.735, 0.46, z), at(around(blade, 7, 'x'), 1.74, 0.46, z)]), 'black'])
+  void fans
+  const front = m.rear + 2 * (1.28 - m.rear) // engine front face mirrored around its centre
+  const ef = Math.min(front, 1.66)
+  kit.add('hoses', 'Coolant hoses', 'cooling', 'Carry coolant between engine and radiator.', [0.1, 0.55, 0.1],
+    [[tube([[1.77, 0.6, 0.31], [1.7, 0.67, 0.27], [ef - 0.02, 0.63, 0.12], [ef - 0.08, 0.58, 0.06]], 0.019, 26, 10), tube([[1.77, 0.33, -0.31], [1.7, 0.29, -0.26], [ef + 0.02, 0.35, -0.12], [ef - 0.04, 0.42, -0.05]], 0.019, 26, 10)], 'rubber'])
+  kit.add('coolant-tank', 'Coolant tank', 'cooling', 'Gives hot coolant somewhere to expand.', [0.1, 0.6, -0.4], [at(box(0.13, 0.13, 0.1, 0.02), 1.02, 0.63, -0.53), 'white'], [at(cyl(0.024, 0.02, 'y', 18), 1.02, 0.705, -0.53), 'blue'])
+
+  // drivetrain
+  const g0 = m.rear, bell = 0.17
+  const gbEnd = Math.min(g0 - 0.72, 0.1)
+  kit.add('clutch', 'Clutch', 'drivetrain', 'Connects the engine to the gearbox. Pressing the pedal lets go so you can change gear.', [0, 0.45, 0.35],
+    [turned([[0.03, 0], [0.115, 0], [0.118, 0.012], [0.105, 0.03], [0.05, 0.036], [0.03, 0.03]].map(([r, h]) => [r, -h] as [number, number]), 'x', 40).translate(g0 - 0.035, 0.38, 0), 'red'])
+  kit.add('gearbox', 'Gearbox', 'drivetrain', 'Six forward gears. Low gears multiply torque to launch; high gears let the engine relax at speed.', [-0.1, -0.5, 0],
+    [turned([[0.175, 0], [0.178, -0.015], [0.165, -bell * 0.6], [0.1, -bell], [0.098, -bell - 0.02], [0.105, -bell - 0.03], [0.1, -bell - 0.2], [0.106, -bell - 0.21], [0.106, -bell - 0.225], [0.085, -bell - 0.24], [0.07, gbEnd - g0 + 0.05], [0.045, gbEnd - g0 + 0.03], [0.045, gbEnd - g0]], 'x', 36).translate(g0 - 0.02, 0.38, 0), 'alu'],
+    [[at(box(0.2, 0.06, 0.12, 0.01), g0 - bell - 0.13, 0.29, 0), ...range(0, 5, 5).map((i) => at(turned([[0.1, -0.003], [0.108, -0.003], [0.108, 0.003], [0.1, 0.003]], 'x', 30), g0 - bell - 0.05 - i * 0.03, 0.38, 0))], 'iron'])
+  const gears = range(0, 5, 5).flatMap((i) => {
+    const a = 0.026 + i * 0.005
+    return [at(gear(a, 0.018, 16 + i * 3, 0.01).rotateY(PI / 2), g0 - bell - 0.05 - i * 0.03, 0.41, 0), at(gear(0.072 - a + 0.006, 0.018, 34 - i * 3, 0.01).rotateY(PI / 2), g0 - bell - 0.05 - i * 0.03, 0.337, 0)]
+  })
+  kit.add('gears', 'Gear set', 'drivetrain', 'Pairs of gears, always meshed. The shifter picks which pair carries the power.', [-0.1, -0.85, 0],
+    [[...gears, at(cyl(0.011, 0.3, 'x', 12), g0 - bell - 0.125, 0.41, 0), at(cyl(0.011, 0.3, 'x', 12), g0 - bell - 0.125, 0.337, 0)], 'steel'])
+  kit.add('shifter', 'Gear shifter', 'drivetrain', 'Moves the forks inside the gearbox to choose a gear.', [0, 0.6, 0.1],
+    [tube([[gbEnd + 0.14, 0.43, 0], [gbEnd + 0.13, 0.52, 0], [gbEnd + 0.09, 0.63, 0]], 0.007, 12, 8), 'chrome'], [[at(new THREE.SphereGeometry(0.024, 20, 14), gbEnd + 0.09, 0.64, 0)], 'white'],
+    [at(turned([[0.06, 0], [0.045, 0.02], [0.05, 0.03], [0.03, 0.055], [0.034, 0.063], [0.012, 0.09]], 'y', 24), gbEnd + 0.14, 0.45, 0), 'cloth'])
+  const dx = CAR.rear
+  const shaft = kit.add('driveshaft', 'Driveshaft', 'drivetrain', 'Spins the power back to the rear axle.', [0, -0.6, 0],
+    [cyl(0.034, gbEnd - dx - 0.32, 'x', 24), 'steel'], [[-1, 1].flatMap((e) => [at(box(0.05, 0.075, 0.024, 0.006), (e * (gbEnd - dx - 0.27)) / 2, 0, 0), at(box(0.05, 0.024, 0.075, 0.006), (e * (gbEnd - dx - 0.22)) / 2, 0, 0)]), 'iron'])
+  shaft.inner.position.set((gbEnd + dx + 0.14) / 2 - 0.01, 0.345, 0)
+  shaft.inner.rotation.z = Math.atan2(0.05, gbEnd - dx)
+  kit.add('diff', 'Limited-slip differential', 'drivetrain', 'Lets the rear wheels turn at different speeds in a corner, while still driving both.', [-0.1, -0.5, 0],
+    [[at(turned([[0, -0.1], [0.06, -0.095], [0.1, -0.05], [0.112, 0], [0.1, 0.05], [0.06, 0.095], [0, 0.1]], 'z', 32), dx, 0.34, 0), at(cyl(0.065, 0.12, 'x', 24, 0.045), dx + 0.13, 0.34, 0)], 'iron'], [around(at(cyl(0.007, 0.012, 'x', 6), -0.112, 0.07, 0), 1, 'x').translate(dx, 0.34, 0), 'steel'],
+    [range(-2, 2, 4).map((i) => at(box(0.05, 0.13, 0.006, 0.002), dx - 0.09, 0.34, i * 0.026)), 'alu'])
+  const half = kit.add('axles', 'Drive axles', 'drivetrain', 'Carry power from the differential to each rear wheel, with joints that bend as the wheel moves.', [-0.15, 0.3, 0],
+    [[at(cyl(0.015, 1.1, 'z', 14), 0, 0, 0)], 'steel'],
+    [pair(merge([0.2, 0.55].map((z, i) => at(turned(range(0, 5, 20).map((t) => [0.028 + 0.005 * Math.cos(t * 2 * PI) + t * 0.0028, (i ? t : -t) * 0.013] as [number, number]), 'z', 20), 0, 0, z)))), 'rubber'])
+  half.inner.position.set(dx, 0.332, 0)
+  spin.push(half)
+
+  // exhaust from the engine's outlet back
+  const [ex, ey, ez] = m.exhaustOut, er = { stock: 0.026, sport: 0.034, race: 0.041 }[s.exhaust]
+  const pipe: P3[] = [[ex, ey, ez], [ex - 0.1, ey - 0.1, ez], [ex - 0.24, 0.24, ez * 0.9], [0.4, 0.2, ez * 0.8], [-0.2, 0.2, ez * 0.8]]
+  kit.add('downpipe', 'Downpipe', 'exhaust', 'The first length of pipe after the engine. A wider one lets a turbo spin up sooner.', [0, -0.55, Math.sign(ez) * 0.3], [tube(pipe, er, 60, 14), 'hot'])
+  const cz = ez * 0.8
+  if (s.exhaust !== 'race')
+    kit.add('cat', 'Catalytic converter', 'exhaust', 'A honeycomb coated in precious metals that turns toxic gases into safer ones.', [0, -0.7, Math.sign(ez) * 0.3],
+      [turned([[er, 0.17], [0.06, 0.11], [0.062, -0.11], [er, -0.17]].reverse() as any, 'x', 24).translate(-0.02, 0.2, cz), 'steel'])
+  kit.add('midpipe', 'Mid pipe', 'exhaust', 'Runs under the floor to the back.', [-0.1, -0.6, 0], [tube([[-0.2, 0.2, cz], [-0.7, 0.2, cz], [-1.0, 0.2, -0.3], [-1.35, 0.23, -0.34], [-1.6, 0.27, -0.42], [-1.74, 0.29, -0.46]], er, 60, 14), 'steel'])
+  const mr = { stock: 0.085, sport: 0.08, race: 0.065 }[s.exhaust]
+  const tips = s.exhaust === 'stock' ? [-0.5] : s.exhaust === 'sport' ? [-0.42, -0.54] : [-0.48]
+  const tr = s.exhaust === 'race' ? 0.058 : 0.042
+  kit.add('muffler', 'Muffler', 'exhaust', 'Chambers inside cancel out sound waves. Less muffler means more noise and slightly more power.', [-0.45, -0.35, 0],
+    [turned([[er, 0.02], [mr * 0.9, 0], [mr, -0.02], [mr, -0.36], [mr * 0.9, -0.38], [0.03, -0.39]].reverse() as any, 'x', 32).scale(1, 1, s.exhaust === 'race' ? 1 : 1.35).translate(-1.74, 0.29, -0.47), 'chrome'],
+    [tips.map((z) => turned([[tr * 0.6, 0.02], [tr, -0.01], [tr, -0.16], [tr - 0.004, -0.162], [tr - 0.004, -0.02]].reverse() as any, 'x', 28).translate(-2.13, 0.285, z)), 'hot'])
+
+  // fuel
+  kit.add('fuel-tank', 'Fuel tank', 'fuel', 'Sits ahead of the rear axle, the best protected spot in the car.', [0.1, -0.6, 0], [at(box(0.34, 0.17, 0.86, 0.05), -0.86, 0.3, 0.02), 'black'], [[at(box(0.36, 0.006, 0.03), -0.86, 0.212, 0.25), at(box(0.36, 0.006, 0.03), -0.86, 0.212, -0.25)], 'steel'])
+  kit.add('fuel-pump', 'Fuel pump', 'fuel', 'Pushes fuel forward to the engine. More power needs a bigger pump.', [0.1, 0.5, 0.3], [[at(cyl(0.032, 0.12, 'y', 24), -0.86, 0.36, 0.2), at(cyl(0.055, 0.012, 'y', 28), -0.86, 0.392, 0.2)], 'gold'])
+  kit.add('fuel-lines', 'Fuel lines', 'fuel', 'Steel lines from tank to fuel rail.', [0, -0.45, 0.2],
+    [[0, 0.014].map((d) => tube([[-0.8, 0.39, 0.2 + d], [-0.62, 0.24, 0.34 + d], [0.3, 0.215, 0.36 + d], [0.78, 0.3, 0.34 + d], [1.0, 0.55, 0.3 + d], [1.15, 0.63, 0.24 + d]], 0.0045, 60, 6)), 'red'])
+  if (s.nitrous > 0) {
+    const n = s.nitrous > 100 ? 2 : 1
+    const bottle = (z: number) => at(turned([[0, -0.24], [0.07, -0.235], [0.085, -0.2], [0.085, 0.14], [0.07, 0.19], [0.03, 0.215], [0.028, 0.24], [0, 0.24]], 'x', 32), -1.62, 0.63, z, 0, 0, 0.12)
+    const zs = n === 2 ? [0.12, -0.12] : [0]
+    kit.add('nitrous', 'Nitrous bottles', 'fuel', 'Nitrous oxide releases extra oxygen when it burns, so the engine can use more fuel for a few seconds. Too much and pistons melt.', [-0.35, 0.7, 0],
+      [zs.map(bottle), 'blue'], [zs.flatMap((z) => [at(cyl(0.017, 0.05, 'y', 14), -1.36, 0.68, z), at(cyl(0.026, 0.012, 'y', 18), -1.36, 0.71, z), at(cyl(0.02, 0.014, 'z', 18), -1.34, 0.67, z + 0.02)]), 'gold'],
+      [zs.flatMap((z) => [-1.72, -1.5].map((x) => at(turned([[0.086, -0.012], [0.09, -0.012], [0.09, 0.012], [0.086, 0.012]], 'x', 32), x, 0.63 + (x + 1.62) * 0.12, z, 0, 0, 0.12))), 'steel'])
+    kit.add('nitrous-line', 'Nitrous line', 'fuel', 'Braided line from the bottle to the intake.', [0, 0.35, 0.25], [tube([[-1.34, 0.68, 0], [-1.1, 0.5, 0.15], [-0.6, 0.225, 0.3], [0.4, 0.22, 0.31], [0.78, 0.34, 0.3], [1.05, 0.62, 0.26]], 0.006, 60, 6), 'blue'])
+  }
+
+  // electrics
+  kit.add('battery', 'Battery', 'electrics', 'Starts the engine and steadies the electrical supply.', [0, 0.6, 0.45], [at(box(0.2, 0.16, 0.14, 0.01), 0.98, 0.6, 0.53), 'black'],
+    [[at(cyl(0.011, 0.02, 'y', 14), 1.05, 0.69, 0.49)], 'red'], [[at(cyl(0.011, 0.02, 'y', 14), 0.91, 0.69, 0.49), at(box(0.22, 0.006, 0.02), 0.98, 0.683, 0.55)], 'steel'])
+  const fins = range(0, 8, 8).map((i) => at(box(0.13, 0.008, 0.004, 0.001), 0.6, 0.402, 0.44 + i * 0.012))
+  kit.add('ecu', 'Engine computer (ECU)', 'electrics', 'Reads the sensors and decides fuel and spark for every single firing. This is what the MAP screen programs.', [0.1, 0.35, 0.55], [[at(box(0.15, 0.03, 0.12, 0.006), 0.6, 0.38, 0.488), ...fins], 'alu'], [at(box(0.03, 0.022, 0.09), 0.685, 0.38, 0.488), 'black'])
+  const wire = (pts: P3[], r = 0.006) => tube(pts, r, 50, 6)
+  kit.add('harness', 'Wiring harness', 'electrics', 'The nerves of the car: over a kilometre of wire in a modern one.', [0, 0.4, 0],
+    [[wire([[0.7, 0.38, 0.49], [0.78, 0.5, 0.5], [1.0, 0.72, 0.42], [1.6, 0.62, 0.56], [2.0, 0.55, 0.55]], 0.008), wire([[0.78, 0.5, 0.5], [0.76, 0.66, 0], [0.8, 0.66, -0.4], [1.2, 0.64, -0.58], [1.98, 0.55, -0.55]]),
+      wire([[0.6, 0.36, 0.45], [0.3, 0.23, 0.68], [-0.7, 0.23, 0.68], [-1.0, 0.5, 0.52], [-1.9, 0.6, 0.55], [-2.05, 0.7, 0.4], [-2.05, 0.7, -0.4]])], 'black'])
+
+  // interior
+  const seat = (z: number) => {
+    const cush = at(box(0.48, 0.12, 0.4, 0.05), -0.12, 0.36, z, 0, 0, 0.1)
+    const bols = [0.2, -0.2].flatMap((d) => [at(box(0.44, 0.11, 0.07, 0.033), -0.11, 0.405, z + d, 0, 0, 0.1), at(box(0.13, 0.42, 0.07, 0.034), -0.36, 0.66, z + d, 0, 0, 0.26)])
+    const back = at(box(0.1, 0.56, 0.38, 0.045), -0.42, 0.66, z, 0, 0, 0.26)
+    const head = at(box(0.08, 0.2, 0.25, 0.038), -0.515, 0.99, z, 0, 0, 0.26)
+    return { a: merge([cush, back, head]), b: merge(bols) }
+  }
+  for (const [z, n, k] of [[0.37, 'Right seat', 'r'], [-0.37, 'Left seat', 'l']] as const) {
+    const q = seat(z)
+    kit.add('seat-' + k, n, 'interior', 'Bucket seat with tall sides that hold you in place through corners.', [0, 0.75, z * 0.8], [q.a, 'cloth'], [q.b, 'red'], [[at(box(0.42, 0.02, 0.03), -0.14, 0.25, z + 0.14), at(box(0.42, 0.02, 0.03), -0.14, 0.25, z - 0.14)], 'steel'])
+  }
+  const dashSec = plate(outlineShape([[0.75, 0.5], [0.76, 0.86], [0.6, 0.87], [0.45, 0.82], [0.42, 0.74], [0.5, 0.66], [0.55, 0.5]]), 1.3, 0.01, 8)
+  kit.add('dash', 'Dashboard', 'interior', 'Holds the gauges, vents, screen and airbags.', [0.1, 0.65, 0], [dashSec, 'cloth'],
+    [[at(box(0.012, 0.1, 0.18, 0.005), 0.425, 0.735, 0), ...[0.45, 0.6, -0.6].map((z) => at(cyl(0.035, 0.02, 'x', 20), 0.43, 0.77, z))], 'black'], [[at(box(0.014, 0.075, 0.13, 0.004), 0.42, 0.738, 0)], 'spark'])
+  const pod = (y: number, z: number, r: number, x = 0.42) => merge([at(turned([[r, 0.03], [r + 0.004, -0.02], [r, -0.022], [r - 0.003, -0.01]], 'x', 28), x, y, z)])
+  const dial = (y: number, z: number, r: number, x = 0.425) => at(cyl(r - 0.002, 0.004, 'x', 28), x, y, z)
+  const G: [number, number, number, number?][] = [[0.845, -0.43, 0.048], [0.845, -0.31, 0.048], [0.92, -0.12, 0.03, 0.55], [0.92, -0.04, 0.03, 0.55], [0.92, 0.04, 0.03, 0.55]]
+  kit.add('gauges', 'Gauges', 'interior', 'Speed, revs, boost, oil pressure and coolant temperature.', [-0.15, 0.85, 0], [G.map((g) => pod(...g)), 'trim'], [G.map((g) => dial(g[0], g[1], g[2], (g[3] ?? 0.42) + 0.005)), 'white'])
+  kit.add('console', 'Centre console', 'interior', 'Covers the gearbox tunnel.', [0, 0.45, 0], [[at(box(0.95, 0.12, 0.17, 0.03), 0.05, 0.4, 0), at(box(0.012, 0.09, 0.02, 0.004), -0.05, 0.5, -0.06, 0, 0, 0.9)], 'cloth'])
+  kit.add('pedals', 'Pedals', 'interior', 'Clutch, brake and throttle.', [0.1, 0.3, -0.35], [[-0.46, -0.37, -0.28].map((z, i) => merge([at(box(0.012, i === 2 ? 0.13 : 0.06, 0.055, 0.004), 0.6, 0.33, z, 0, 0, -0.5), at(box(0.01, 0.2, 0.012, 0.003), 0.66, 0.42, z, 0, 0, -0.35)])), 'alu'])
+  if (s.cage) {
+    const R = 0.02
+    const hoop: P3[] = [[-0.62, 0.22, 0.62], [-0.63, 0.7, 0.6], [-0.63, 1.05, 0.5], [-0.63, 1.12, 0.36], [-0.63, 1.12, -0.36], [-0.63, 1.05, -0.5], [-0.63, 0.7, -0.6], [-0.62, 0.22, -0.62]]
+    kit.add('cage', 'Roll cage', 'interior', 'Steel tubes that keep the cabin from crushing and stiffen the whole body.', [0, 1.1, 0],
+      [[tube(hoop, R, 70, 10), pair(tube([[0.62, 0.24, 0.62], [0.6, 0.72, 0.6], [0.2, 1.06, 0.5], [-0.1, 1.11, 0.47], [-0.63, 1.08, 0.46]], R, 50, 10)), pair(tube([[-0.63, 1.08, 0.44], [-1.35, 0.6, 0.42]], R, 10, 10)), tube([[-0.63, 1.06, 0.48], [-0.625, 0.3, -0.58]], R, 10, 10), tube([[0.2, 1.065, 0.48], [0.2, 1.075, -0.48]], R * 0.9, 10, 10)], 'steel'])
+  }
+  return { spin }
+}
+const outlineShape = (p: [number, number][]) => poly(outline(p, 40, 0.3))
+export function taperHorn(points: P3[], a: number, b: number) { return taper(points, (t) => lerp(a, b, t)) }

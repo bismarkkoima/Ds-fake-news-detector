@@ -1,0 +1,48 @@
+plugins { id 'com.android.application' }
+
+def keyFile = rootProject.file('keystore.properties')
+def keys = new Properties()
+if (keyFile.exists()) keyFile.withInputStream { keys.load(it) }
+
+android {
+    namespace 'com.bismarkkoima.boostline'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'com.bismarkkoima.boostline'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+    // The web build is the app's one asset: run `npm run build` in the parent folder first.
+    sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile] } }
+    signingConfigs {
+        store {
+            if (keyFile.exists()) {
+                storeFile rootProject.file(keys['storeFile'])
+                storePassword keys['storePassword']
+                keyAlias keys['keyAlias']
+                keyPassword keys['keyPassword']
+            }
+        }
+    }
+    buildTypes {
+        // Without keystore.properties the release is signed with this machine's debug key: fine to try, not to sell.
+        release { signingConfig keyFile.exists() ? signingConfigs.store : signingConfigs.debug }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    testOptions { unitTests { includeAndroidResources = true } }
+    lint { abortOnError true }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}
+
+def web = tasks.register('copyWeb', Copy) {
+    from('../../dist') { include 'index.html' }
+    into layout.buildDirectory.dir('web')
+    doFirst { if (!file('../../dist/index.html').exists()) throw new GradleException('Run "npm run build" in boostline/ first') }
+}
+tasks.named('preBuild') { dependsOn web }
