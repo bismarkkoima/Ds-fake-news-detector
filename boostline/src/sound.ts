@@ -22,7 +22,8 @@ export class Sound {
       this.low = c.createBiquadFilter(); this.low.type = 'lowpass'; this.low.Q.value = 0.8
       const drive = c.createWaveShaper()
       drive.curve = new Float32Array(257).map((_, i) => Math.tanh(((i - 128) / 128) * 2.6))
-      this.low.connect(drive).connect(this.out).connect(this.master)
+      const centre = c.createBiquadFilter(); centre.type = 'highpass'; centre.frequency.value = 22
+      this.low.connect(drive).connect(centre).connect(this.out).connect(this.master)
       this.whistle = c.createOscillator(); this.wGain = c.createGain(); this.wGain.gain.value = 0
       this.whistle.connect(this.wGain).connect(this.master); this.whistle.start()
     }
@@ -36,8 +37,10 @@ export class Sound {
           d[(at + i) % d.length] += amp * Math.exp(-t * 62) * (Math.sin(2 * Math.PI * 62 * t) + 0.55 * Math.sin(2 * Math.PI * 131 * t + 0.6) + 0.22 * (Math.random() * 2 - 1))
         }
       }
-      const max = d.reduce((a, x) => Math.max(a, Math.abs(x)), 0)
-      for (let i = 0; i < d.length; i++) d[i] /= max
+      // centre the wave first: many cylinders add up to a constant offset that would use up the drive stage and leave the note faint
+      const mean = d.reduce((a, x) => a + x, 0) / d.length
+      const max = d.reduce((a, x) => Math.max(a, Math.abs(x - mean)), 0)
+      for (let i = 0; i < d.length; i++) d[i] = (d[i] - mean) / max
       this.src?.stop()
       this.src = c.createBufferSource(); this.src.buffer = buf; this.src.loop = true
       this.src.connect(this.low); this.src.start()
