@@ -11,13 +11,13 @@ export interface CarSpec { body: BodySpec; chassis: Omit<ChassisSpec, 'tyre' | '
 /** A flat plate that keeps texture coordinates, so text can be printed on it. */
 function printed(kit: Kit, shape: CarShape, spec: BodySpec) {
   const { side } = surfaces(spec, shape)
-  const f = side(0, shape.plateF), fg = new THREE.PlaneGeometry(0.44, 0.1, 6, 2).toNonIndexed()
-  fg.rotateY(PI / 2); fg.translate(f[0] + (shape.slats ? 0.05 : 0.016), f[1], 0)
+  const f = side(0, shape.plateF), own = shape.plate[0] > 0.05 && shape.plate[1] > 0.02, fg = new THREE.PlaneGeometry(own ? shape.plate[0] : 0.44, own ? shape.plate[1] : 0.1, 6, 2).toNonIndexed()
+  fg.rotateY(PI / 2); fg.translate(f[0] + (shape.layered ? 0.028 : shape.slats ? 0.05 : 0.016), f[1], 0)
   const front = new Part('plate-f', 'Front number plate', 'body', 'Prints whatever you type on the Tune screen.', new THREE.Vector3(1.1, 0, 0)), fm = new THREE.Mesh(fg)
   fm.userData.mat = 'plate'; fm.name = 'Front number plate'; front.inner.add(fm); kit.parts.push(front)
-  const p = side(PI, shape.tailgate ? shape.split + (1 - shape.split) * 0.26 : 0.71), w = 0.52, h = 0.112
+  const p = side(PI, shape.plateR > 0 ? shape.plateR : shape.tailgate ? shape.split + (1 - shape.split) * 0.26 : 0.71), w = own ? shape.plate[0] : 0.52, h = own ? shape.plate[1] : 0.112
   const g = new THREE.PlaneGeometry(w, h, 6, 2).toNonIndexed()
-  g.rotateY(-PI / 2); g.translate(p[0] - 0.012, p[1], 0)
+  g.rotateY(-PI / 2); g.translate(p[0] - (shape.layered ? 0.022 : 0.012), p[1], 0)
   const part = new Part('plate-r', 'Number plate', 'body', 'Prints whatever you type on the Tune screen.', new THREE.Vector3(-0.95, 0, 0))
   const m = new THREE.Mesh(g); m.userData.mat = 'plate'; m.name = 'Number plate'; part.inner.add(m)
   kit.parts.push(part)

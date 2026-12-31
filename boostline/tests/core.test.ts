@@ -102,7 +102,7 @@ test('the Lexus has the size on its data sheet', () => {
   const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car)
   const c = make(b, car, 1); c.kit.parts.forEach((p) => { p.group.position.copy(p.home); p.group.updateMatrixWorld(true) })
   const lo = [9, 9, 9], hi = [-9, -9, -9]
-  for (const p of c.kit.parts) if (/^(bumper|tail$|tailgate|door|quarter|fender|nose|roof$)/.test(p.id)) for (const m of p.meshes) {
+  for (const p of c.kit.parts) if (/^(bumper|tail$|tailgate|door|quarter|fender|nose|roof$|sheet-)/.test(p.id)) for (const m of p.meshes) {
     const a = m.geometry.attributes.position; for (let i = 0; i < a.count; i++) for (const [k, v] of [a.getX(i) + p.home.x, a.getY(i) + p.home.y, a.getZ(i) + p.home.z].entries()) { lo[k] = Math.min(lo[k], v); hi[k] = Math.max(hi[k], v) }
   }
   assert.ok(Math.abs(hi[0] - lo[0] - 5.1) < 0.06, `length ${hi[0] - lo[0]}`); assert.ok(Math.abs(hi[2] - lo[2] - 1.99) < 0.09, `width ${hi[2] - lo[2]}`); assert.ok(Math.abs(hi[1] - 1.89) < 0.04, `height ${hi[1]}`)

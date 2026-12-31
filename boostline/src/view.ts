@@ -21,6 +21,7 @@ const DEF: Record<Mat, Def> = {
   blue: { color: 0x1c58c8, metal: 0.4, rough: 0.35 }, yellow: { color: 0xf0bf1c, metal: 0.2, rough: 0.4 }, cloth: { color: 0x202227, metal: 0, rough: 0.95 },
   rim: { color: 0xd6dadf, metal: 0.8, rough: 0.28, coat: 0.6 }, hot: { color: 0xa58a72, metal: 0.92, rough: 0.33 }, white: { color: 0xeceff0, metal: 0, rough: 0.5 },
   shell: { color: 0x8f979d, metal: 0.6, rough: 0.5 }, spark: { color: 0xffb040, metal: 0, rough: 0.5, glow: 1.6 }, custom: { color: 0xc41a20, metal: 0.3, rough: 0.55 },
+  wine: { color: 0x4c0a12, metal: 0, rough: 0.2, coat: 0.6 }, dark: { color: 0x030405, metal: 0, rough: 0.95 }, graphite: { color: 0x7e838a, metal: 0.8, rough: 0.38 },
   gloss: { color: 0x0b0c0e, metal: 0.3, rough: 0.25, coat: 0.8 }, privacy: { color: 0x07090b, metal: 0, rough: 0.04, alpha: 0.9 },
   carbon: { color: 0x17181a, metal: 0.25, rough: 0.4, coat: 1 }, clear: { color: 0xffffff, metal: 0, rough: 0.03, alpha: 0.13 }, caliper: { color: 0xc41a20, metal: 0.2, rough: 0.38, coat: 0.7 },
   leather: { color: 0x202227, metal: 0, rough: 0.55 }, badge: { color: 0xffffff, metal: 0.9, rough: 0.25, alpha: 1 },
