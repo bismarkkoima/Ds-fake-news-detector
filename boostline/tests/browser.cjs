@@ -186,6 +186,10 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     await p.button('HEIF').click(); await p.ready(); assert.equal(await view(() => boostline.view.stage.now), 'white')
     const [hn, hb] = await take('Save picture'); assert.match(hn, /\.heic$/); assert.equal(hb.toString('latin1', 4, 12), 'ftypheic'); const at = hb.indexOf('ispe'); assert.deepEqual([hb.readUInt32BE(at + 8), hb.readUInt32BE(at + 12)], touch ? [360, 640] : [640, 360])
     if (!touch) { await p.button('Garage').click(); await p.ready(); await p.shot('garage'); await p.button('Design studio').click(); await p.ready(); await p.shot('design') }
+    // changing the backdrop while the camera is still on its way into the seat keeps it looking ahead, at the dashboard
+    await p.button("Driver's seat").click(); await p.button('Black').click(); await p.ready(); await view(() => boostline.view.arrive())
+    assert.ok(await view(() => boostline.view.controls.target.x - boostline.view.camera.position.x > 0.005), 'the driver looks forward')
+    await p.button('Corner').click()
     // only the engine, and back to the app as it was
     await p.button('Engine').first().click(); await p.ready(); assert.ok(await view(() => boostline.view.parts.filter((q) => q.group.visible).every((q) => q.sys !== 'body'))); await p.shot('engine')
     await p.button('Done').click(); assert.deepEqual(await view(() => [boostline.view.stage.now, boostline.view.parts.some((q) => q.group.visible && q.sys === 'body'), boostline.view.floor.visible]), [null, true, true])

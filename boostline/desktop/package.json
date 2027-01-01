@@ -17,6 +17,7 @@
     },
     "files": [
       "main.cjs",
+      "bridge.cjs",
       {
         "from": "../dist",
         "to": "web",

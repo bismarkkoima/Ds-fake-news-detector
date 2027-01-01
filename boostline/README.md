@@ -27,7 +27,7 @@ a design studio, white, black, or cut out; the side to look from; the shape (16:
 | JPEG | opens everywhere, small |
 | HEIF (`.heic`) | as good as JPEG here, used by newer phones; Windows may ask for its HEIF extension |
 
-On Android, pictures go to the gallery (Pictures/Boostline). On Windows and in a browser they are saved like any download.
+Pictures go to Pictures/Boostline, which is part of the gallery on Android. Other files go to Downloads/Boostline. In a browser everything is a normal download.
 
 The three rooms are real 3D rooms (`src/sets.ts`), so they also light the car and show up in its paint. Their light is worked out once when a room opens;
 `src/stage.ts` puts the model in and draws its soft shadow. Large pictures are drawn in pieces at twice the size and then shrunk, so they also work on small graphics

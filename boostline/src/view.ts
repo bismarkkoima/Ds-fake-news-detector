@@ -347,7 +347,8 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
   }
   /** Moves the eyes to a seat: dragging then looks around instead of circling the car. Without `gaze` the eyes keep looking the same way. */
   sit(eye: THREE.Vector3, gaze: THREE.Vector3 | null, now = false) {
-    const c = this.controls, dir = (gaze ?? c.target.clone().sub(this.camera.position)).normalize()
+    // when the camera is still on its way into the seat, keep the way it will look, not the way it happens to look now
+    const c = this.controls, [pos, aim] = this.fly?.to ?? [this.camera.position, c.target], dir = (gaze?.clone() ?? aim.clone().sub(pos)).normalize()
     if (gaze) this.zoom = 1
     this.seated = eye.clone(); this.fit(); c.enableZoom = c.enablePan = false; c.minDistance = 0.005; c.minPolarAngle = 0.45; c.maxPolarAngle = 2.5
     this.fly = { t: 0, from: [this.camera.position.clone(), c.target.clone()], to: [eye.clone().addScaledVector(dir, -0.01), eye.clone()] }

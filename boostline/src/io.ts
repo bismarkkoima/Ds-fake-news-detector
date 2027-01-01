@@ -9,7 +9,7 @@ import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js'
 import { Kit, Part } from './kit'
 import { merge } from './geo'
 
-/** The Android app provides this; browsers and the PC app save through a normal download. */
+/** The Android app provides this; browsers and the PC app save through a normal download, and the PC app says where it went. */
 interface Host { begin(name: string, mime: string): string; write(id: string, base64: string): boolean; finish(id: string): string }
 const host = () => (window as any).BoostHost as Host | undefined
 
@@ -26,10 +26,14 @@ export async function save(name: string, mime: string, data: BlobPart): Promise<
     if (!where) throw new Error('The file could not be finished. Check free storage.')
     return where
   }
+  const pc = (window as any).BoostPC as { saved(name: string): Promise<string> } | undefined, where = pc?.saved(name)
   const a = document.createElement('a')
   a.href = URL.createObjectURL(blob); a.download = name; a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
-  return 'Downloads'
+  if (!where) return 'Downloads'
+  const path = await where
+  if (!path) throw new Error('The file was not saved.')
+  return path
 }
 /** Copies what is on screen into plain meshes any 3D program understands. */
 function bake(parts: Part[], scale: number, zUp: boolean) {
