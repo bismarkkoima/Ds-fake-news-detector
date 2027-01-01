@@ -26,6 +26,12 @@ The Lexus is traced from four photos whose camera positions were worked out firs
 listed size. Nose, bumpers, lamps, grille and spoilers are separate traced panels (`sheets` in the car file). It is not made from factory
 data, details the photos do not show are guesses, and it carries no logos.
 
+Its cabin (needs app 1.6, older versions show a plain one) is placed through the solved camera of the straight view in
+[Lexus's own 2022 LX brochure](https://www.lexus.com/content/dam/lexus/documents/fcv/MY22_LX_POG.pdf), turned round for right-hand drive: both screens, the
+middle stack, shifter, console, wheel, instruments and the arched door handles. Switch positions, seats and roof console follow the drawings in the
+[LX 600 quick guide](https://assets.sia.toyota.com/publications/en/om-s/OM60V46U/pdf/OM60V46U.pdf). Both show an LX 600, which shares its cabin design with the
+LX 500d. The seat and trim colour is the one this car had before, not the brochure's. The rear bench, the boot and the lower door panels are partly guesses.
+
 The Range Rover Sport (S D300) goes a step further. Its body is a set of smooth surfaces fitted to photos through solved camera positions, with
 every panel cut out along the real panel lines (`skin` in the car file, `src/skin.ts` in the app). It also brings its own cabin: dash, screens,
 steering wheel, console, seats and trims. Dragging the outline on **Edit body shape** stretches the measured body and everything in it. Its roof is

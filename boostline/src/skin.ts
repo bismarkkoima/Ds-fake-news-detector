@@ -9,7 +9,8 @@ export interface Net { axis: 'w' | 'x' | 'y' | 'z'; a: [number, number]; b: [num
 export interface Fold { line: Line; k: Line; r: number; side: 1 | -1; up?: boolean }
 /** 'panel': cut to outlines, the first ring is the edge and the others are openings. 'mesh': bars in a pattern, cut off at the ring. 'loft': rows of points in space joined to a skin.
  *  'tube': a bar along points in space. `one`: made just once, where it is drawn. Outlines that start and end on the middle of the car are mirrored into one piece, others are made for both sides. */
-export interface SkinPanel { p: string; k: 'panel' | 'mesh' | 'loft' | 'tube'; f?: string; m: Mat; r: number[][][]; lift: number; thick: number; pat?: 'hex' | 'loops' | 'diamond' | 'fins'; s?: number; w?: number; when?: 'grille'; one?: boolean; b?: Baked }
+/** `mid`: lettering or a screen picture whose middle sits at this z. With the wheel on the other side it moves across instead of turning into its mirror image. */
+export interface SkinPanel { p: string; k: 'panel' | 'mesh' | 'loft' | 'tube'; f?: string; m: Mat; r: number[][][]; lift: number; thick: number; pat?: 'hex' | 'loops' | 'diamond' | 'fins'; s?: number; w?: number; when?: 'grille'; one?: boolean; mid?: number; b?: Baked }
 /** A finished shape, for bodies with flat facets and crisp edges that smooth nets cannot follow and for cabins with thousands of small details: points in tenths of a millimetre, normals and triangles, packed as text.
  *  `r` stays the outline of a 'panel'; for a 'loft' it holds two points in its middle. */
 export type Baked = [string, string, string]
@@ -248,7 +249,7 @@ export function skinParts(s: Cabin, body: Shell, N: (n: number) => number, keep:
     const t: SkinPanel = own.k === 'mesh' && grid ? (grid === 'mesh' ? { ...own, pat: 'diamond', s: 0.05, w: 0.005, m: 'trim' } : { ...own, pat: 'fins', s: 0.017, w: 0.008, lift: own.lift - 0.012, m: 'steel' }) : own
     const { g, twin } = skinPanel(body, t, N), [name, sys, info, ex] = NAMES[t.p] ?? [t.p, /console|carpet|boot|lining|trim/i.test(t.p) ? 'interior' : 'body', 'A panel that belongs to this car.', [0, 0.3, 0]], over = swap && CABIN.includes(t.p)
     if (TWIN.has(t.p)) for (const [q, w, k] of [[1, 'Right', 'r'], [-1, 'Left', 'l']] as const) put(`${t.p}-${k}`, `${w} ${name}`, sys, info, [ex[0], ex[1], ex[2] * q], q > 0 ? g.clone() : mirrorZ(g), t.m)
-    else put(NAMES[t.p] ? t.p : 'extra-' + t.p.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, sys, info, over ? [ex[0], ex[1], -ex[2]] : ex, twin && !t.one ? pair(g) : over ? (t.p === 'pedals' ? g.translate(0, 0, own.r[0][0][2] > 0 ? -PEDALS : PEDALS) : mirrorZ(g)) : g, t.m)
+    else put(NAMES[t.p] ? t.p : 'extra-' + t.p.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, sys, info, over ? [ex[0], ex[1], -ex[2]] : ex, twin && !t.one ? pair(g) : over ? (t.p === 'pedals' ? g.translate(0, 0, own.r[0][0][2] > 0 ? -PEDALS : PEDALS) : t.mid !== undefined ? g.translate(0, 0, -2 * t.mid) : mirrorZ(g)) : g, t.m)
   }
   return [...out.values()]
 }
@@ -266,7 +267,7 @@ function unpack(b: any): { v: Float32Array; n: Float32Array; t: Uint16Array } | 
 const num = (x: any, a: number, b: number, d: number) => (Number.isFinite(x) ? clamp(x, a, b) : d)
 const pts = (l: any, n: number, most: number) => Array.isArray(l) && l.length >= 2 && l.length <= most && l.every((p: any) => Array.isArray(p) && p.length === n && p.every((x: any) => Number.isFinite(x) && Math.abs(x) < 20))
 const readPanels = (list: any, mats: readonly string[], nets: Record<string, Net>): SkinPanel[] => (Array.isArray(list) ? list : []).slice(0, 900).filter((t: any) => t && ['panel', 'mesh', 'loft', 'tube'].includes(t.k) && mats.includes(t.m) && Array.isArray(t.r) && t.r.length > 0 && t.r.length <= 160 && (t.b === undefined || ((t.k === 'panel' || t.k === 'loft') && !!unpack(t.b))) && (t.k === 'panel' || t.k === 'mesh' ? nets[t.f] && t.r.every((r: any) => pts(r, 2, 200) && r.length >= 3) : t.r.every((r: any) => pts(r, 3, 120)) && (t.k === 'tube' || t.r.every((r: any) => r.length === t.r[0].length))))
-    .map((t: any): SkinPanel => ({ p: String(t.p ?? 'Panel').slice(0, 40), k: t.k, f: t.f, m: t.m, r: t.r, lift: num(t.lift, -0.2, 0.1, 0), thick: num(t.thick, 0, 0.1, 0), pat: ['hex', 'loops', 'diamond', 'fins'].includes(t.pat) ? t.pat : 'hex', s: num(t.s, 0.008, 0.2, 0.03), w: num(t.w, 0.001, 0.1, 0.004), when: t.when === 'grille' ? 'grille' : undefined, one: t.one === true || undefined, ...(t.b === undefined ? {} : { b: t.b }) }))
+    .map((t: any): SkinPanel => ({ p: String(t.p ?? 'Panel').slice(0, 40), k: t.k, f: t.f, m: t.m, r: t.r, lift: num(t.lift, -0.2, 0.1, 0), thick: num(t.thick, 0, 0.1, 0), pat: ['hex', 'loops', 'diamond', 'fins'].includes(t.pat) ? t.pat : 'hex', s: num(t.s, 0.008, 0.2, 0.03), w: num(t.w, 0.001, 0.1, 0.004), when: t.when === 'grille' ? 'grille' : undefined, one: t.one === true || undefined, mid: Number.isFinite(t.mid) ? clamp(t.mid, -1, 1) : undefined, ...(t.b === undefined ? {} : { b: t.b }) }))
 const readFrom = (f: any, shape: Outline): Outline => {
   const sound = f && SIZES.every((k) => Number.isFinite(f[k]) && Math.abs(f[k]) < 4) && LINES.every((k) => pts(f[k], 2, 40)) && f.width > 1 && f.roofW > 0.5 && f.arch > 0.2 && f.front > f.axleF && f.rear > -f.axleR
   return outlineOf(sound ? f : shape)

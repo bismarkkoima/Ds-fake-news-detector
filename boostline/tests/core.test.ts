@@ -140,6 +140,17 @@ test('the Urus has the size and power on its data sheet, its own cabin and an op
   assert.ok(mid('steering-wheel') > 0.3 && mid('gauges') > 0.3, 'right-hand drive')
   b.chassis.drive = 'left'; const l = make(b, car); assert.ok(mid('steering-wheel', l) < -0.3 && mid('gauges', l) < -0.3 && mid('pedals', l) < -0.3, 'and it can be switched to the left')
 })
+test('the Lexus brings its own cabin, and its screens stay readable with the wheel on the left', () => {
+  const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car), c = make(b, car, 1), ids = new Set(c.kit.parts.map((q) => q.id))
+  for (const id of ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 'pedals', 'seat-r', 'seat-l', 'seat-rear', 'extra-carpet', 'extra-boot-trim', 'extra-roof-lining', 'extra-pillar-trim']) assert.ok(ids.has(id), id)
+  assert.ok(!ids.has('carpet') && !ids.has('deck'), 'the plain cabin and the shelf of the simple body make room')
+  const body = extent(c, /^(roof|door-r|door-l)$/), cabin = extent(c, /^(dash|seat-.|seat-rear|extra-.*)$/); for (const i of [0, 1, 2]) assert.ok(cabin.lo[i] > (i ? body.lo[i] : -2.6) - 0.01 && cabin.hi[i] < (i ? body.hi[i] : 1.2) + 0.01, `the cabin stays inside the body: ${cabin.lo} ${cabin.hi} in ${body.lo} ${body.hi}`)
+  const points = (k: any, id: string, m: string) => { const a = k.kit.parts.find((q: any) => q.id === id).meshes.find((q: any) => q.userData.mat === m).geometry.attributes.position.array, o: number[][] = []; for (let i = 0; i < a.length; i += 3) o.push([a[i], a[i + 1], a[i + 2]]); return o }
+  b.chassis.drive = 'left'; const l = make(b, car, 1), line = (p: number[][], f: (z: number) => number) => p.map(([x, y, z]) => [x, y, f(z)].map((v) => v.toFixed(3)).join()).sort().join()
+  assert.ok(points(c, 'gauges', 'lens').every((p) => p[2] > 0.1) && points(l, 'gauges', 'lens').every((p) => p[2] < -0.1), 'the instruments change sides')
+  assert.equal(line(points(l, 'gauges', 'lens'), (z) => z + 0.81), line(points(c, 'gauges', 'lens'), (z) => z), 'their figures move across')
+  assert.notEqual(line(points(l, 'gauges', 'lens'), (z) => -z), line(points(c, 'gauges', 'lens'), (z) => z), 'and are not turned into mirror writing')
+})
 test('ready-made meshes are read, stretched and refused when damaged', () => {
   const pack = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64'), b = [pack(new Int16Array([0, 9000, 3000, 1000, 9000, 3000, 0, 9000, 4000])), pack(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0])), pack(new Uint16Array([0, 2, 1]))]
   const plain = files.find((c) => c.name.startsWith('Lexus')), cabin = (b: any, more = {}) => parseShape({ ...JSON.parse(JSON.stringify(plain)), cabin: { panels: [{ p: 'Tray', k: 'loft', m: 'trim', r: [[[0.05, 0.9, 0.35], [0.05, 0.9, 0.35]]], b }] }, ...more })

@@ -4,7 +4,7 @@ Every car for the [Boostline](../boostline) app lives here, one file per car. Th
 
 | Car | File | Needs app |
 | --- | --- | --- |
-| Lexus LX 2025 | `Lexus-LX-2025.json` | 1.2 |
+| Lexus LX 2025 | `Lexus-LX-2025.json` | 1.2 (1.6 for its real cabin) |
 | Range Rover Sport 2026 | `Range-Rover-Sport-2026.json` | 1.3 |
 | VW Arteon R-Line 2018 | `VW-Arteon-R-Line-2018.json` | 1.4 |
 | BMW X6 xDrive35d M Sport 2026 | `BMW-X6-xDrive35d-2026.json` | 1.5 |

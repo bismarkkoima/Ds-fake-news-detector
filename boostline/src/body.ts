@@ -377,9 +377,12 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     }
   } else {
     kit.add('hood', 'Hood', 'body', 'Covers the engine bay. Vents let hot air out; a scoop feeds cool air in.', [0.25, 0.7, 0], ...hoodParts)
-    if (car.cabin) for (const p of skinParts(car.cabin, bare(car.cabin, car), N, (t) => !CABIN.includes(t.p) || brings.has(t.p), null, swap)) kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list)
+    if (car.cabin) for (const p of skinParts(car.cabin, bare(car.cabin, car), N, (t) => !CABIN.includes(t.p) || brings.has(t.p), null, swap)) {
+      const had = kit.parts.find((q) => q.id === p.id)
+      if (had) kit.fill(had, ...p.list); else kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list)
+    }
   }
-  if (!skin) kit.add('deck', 'Rear deck', 'body', 'The strip behind the rear window. The wing bolts here.', [-0.35, 0.5, 0],
+  if (!skin && !car.cabin) kit.add('deck', 'Rear deck', 'body', 'The strip behind the rear window. The wing bolts here.', [-0.35, 0.5, 0],
     [panel(top, range(A(tg ? -REAR + 0.7 : deck), A(deckEnd), N(8)), range(-1, 1, N(30)), LIP, 1), 'paint'])
 
   // ---- cabin
