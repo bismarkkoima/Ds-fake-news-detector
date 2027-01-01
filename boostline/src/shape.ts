@@ -39,6 +39,7 @@ export interface CarShape {
   sheets: Sheet[]                                     // body panels described line by line
   wrap: number                                        // how far up the sides the rear bumper reaches, when layered
   plateR: number                                      // height of the rear plate up the tail, 0 for the usual place
+  plateIn: number                                     // how deep the rear plate sits in a recess, m
   plate: [number, number]                             // number plate size
   trims: Trim[]                                       // any number of extra strips and panels, so a car file can describe its own details
   mirrorAt: [number, number, number]                  // middle of the right mirror; zeros for the usual place
@@ -61,7 +62,7 @@ export const COUPE: CarShape = {
   noseSquare: 3.1, tailSquare: 5, noseRake: 0.17, tailRake: 0.13, crease: 0.012, sill: 0.175,
   head: [[0.36, 0.8], [0.5, 0.75], [0.66, 0.78], [0.765, 0.92], [0.7, 1.08], [0.52, 1.1], [0.38, 1.0]], headRings: [[0.63, 0.92, 0.12], [0.5, 0.92, 0.105]],
   tail: [[0.33, 0.68], [0.74, 0.68], [0.78, 0.83], [0.73, 0.98], [0.33, 0.98], [0.29, 0.83]], tailRings: [[0.42, 0.83, 0.095], [0.535, 0.83, 0.095], [0.65, 0.83, 0.095]],
-  sillF: 0.2, sillR: 0.2, taper: 0.2, boxy: 2.9, split: 0.58, tailgate: false, mirror: 1, slats: 0, plateF: 0.66, lampSkew: 1, seats: 2, rhd: false, screens: false, badge: '', glassTop: 0.6, glassEdge: 0.76, line: 0.87, edge: 0.034, archLip: 0.014, kick: [0, 0], lampSharp: 0.5, tailLit: [], loops: 0, handle: 'trim', privacy: false, plan: [], noseProfile: [], tailProfile: [], kickAt: 0.36, plateR: 0, wrap: 0.76, hoodEdge: [], layered: false, sheets: [], plate: [0, 0], trims: [], mirrorAt: [0, 0, 0],
+  plateIn: 0, sillF: 0.2, sillR: 0.2, taper: 0.2, boxy: 2.9, split: 0.58, tailgate: false, mirror: 1, slats: 0, plateF: 0.66, lampSkew: 1, seats: 2, rhd: false, screens: false, badge: '', glassTop: 0.6, glassEdge: 0.76, line: 0.87, edge: 0.034, archLip: 0.014, kick: [0, 0], lampSharp: 0.5, tailLit: [], loops: 0, handle: 'trim', privacy: false, plan: [], noseProfile: [], tailProfile: [], kickAt: 0.36, plateR: 0, wrap: 0.76, hoodEdge: [], layered: false, sheets: [], plate: [0, 0], trims: [], mirrorAt: [0, 0, 0],
   mouth: [[-0.37, 0.09], [0.37, 0.09], [0.4, 0.3], [0.35, 0.5], [-0.35, 0.5], [-0.4, 0.3]], duct: [[0.47, 0.12], [0.7, 0.14], [0.74, 0.3], [0.66, 0.42], [0.47, 0.42]], signal: [[0.55, 0.56], [0.78, 0.56], [0.8, 0.63], [0.56, 0.64]],
 }
 export const SEDAN: CarShape = {
@@ -92,9 +93,9 @@ export const BUILTIN = [COUPE, SEDAN, HATCH]
 const LIMIT: Record<string, [number, number]> = {
   front: [1.5, 3], rear: [1.4, 3.2], width: [1.4, 2.2], axleF: [0.9, 1.9], axleR: [-1.9, -0.9], tyre: [0.26, 0.5], arch: [0.3, 0.6], track: [0.62, 0.98], roofW: [0.75, 1], lean: [0, 0.45],
   cowl: [0.3, 1.6], doorF: [0.1, 1.3], doorM: [-0.8, 0.8], doorR: [-1.5, 0], pillarC: [-2.4, -0.4], roofF: [-0.5, 1.1], roofR: [-2.4, 0], noseSquare: [2, 8], tailSquare: [2, 8], noseRake: [0, 0.4], tailRake: [0, 0.4], crease: [0, 0.04], sill: [0.1, 0.7],
-  sillF: [0.08, 0.8], sillR: [0.08, 0.8], taper: [-0.2, 0.35], kickAt: [0.1, 0.95], plateR: [0, 0.95], wrap: [0.2, 0.98], boxy: [2.2, 6], split: [0.2, 0.8], mirror: [0.6, 2], slats: [0, 14], plateF: [0.1, 0.9], lampSkew: [0, 1], seats: [2, 5], glassTop: [0.5, 0.74], line: [0.5, 0.92], edge: [0.012, 0.07], archLip: [0, 0.05], lampSharp: [0, 0.5], loops: [0, 8], glassEdge: [0.62, 0.85],
+  sillF: [0.08, 0.8], sillR: [0.08, 0.8], taper: [-0.2, 0.35], kickAt: [0.1, 0.95], plateR: [0, 0.95], plateIn: [0, 0.25], wrap: [0.2, 0.98], boxy: [2.2, 6], split: [0.2, 0.8], mirror: [0.6, 2], slats: [0, 14], plateF: [0.1, 0.9], lampSkew: [0, 1], seats: [2, 5], glassTop: [0.5, 0.74], line: [0.5, 0.92], edge: [0.012, 0.07], archLip: [0, 0.05], lampSharp: [0, 0.5], loops: [0, 8], glassEdge: [0.62, 0.85],
 }
-const MATS: Mat[] = ['paint', 'paint2', 'trim', 'black', 'chrome', 'alu', 'steel', 'carbon', 'lens', 'redlens', 'amber', 'glass', 'rubber', 'white', 'red', 'yellow', 'gloss', 'dark', 'graphite', 'iron', 'wine', 'clear', 'privacy', 'leather', 'accent', 'cloth', 'blue', 'spark']
+const MATS: Mat[] = ['paint', 'paint2', 'trim', 'black', 'chrome', 'alu', 'steel', 'carbon', 'lens', 'redlens', 'amber', 'glass', 'rubber', 'white', 'red', 'yellow', 'gloss', 'dark', 'graphite', 'iron', 'wine', 'clear', 'privacy', 'leather', 'accent', 'seam', 'cloth', 'blue', 'spark']
 /** Reads a car file. Missing values come from the coupe; numbers are held to sizes the builder can handle. */
 export function parseShape(j: any): CarShape {
   if (!j || j.type !== 'boostline-car' || j.v !== 1) throw new Error('This is not a Boostline car file.')

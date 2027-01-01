@@ -24,7 +24,7 @@ const DEF: Record<Mat, Def> = {
   wine: { color: 0x4c0a12, metal: 0, rough: 0.2, coat: 0.6 }, dark: { color: 0x030405, metal: 0, rough: 0.95 }, graphite: { color: 0x7e838a, metal: 0.8, rough: 0.38 },
   gloss: { color: 0x0b0c0e, metal: 0.3, rough: 0.25, coat: 0.8 }, privacy: { color: 0x07090b, metal: 0, rough: 0.04, alpha: 0.9 },
   carbon: { color: 0x17181a, metal: 0.25, rough: 0.4, coat: 1 }, clear: { color: 0xffffff, metal: 0, rough: 0.03, alpha: 0.13 }, caliper: { color: 0xc41a20, metal: 0.2, rough: 0.38, coat: 0.7 },
-  leather: { color: 0x202227, metal: 0, rough: 0.55 }, badge: { color: 0xffffff, metal: 0.9, rough: 0.25, alpha: 1 },
+  leather: { color: 0x202227, metal: 0, rough: 0.55 }, seam: { color: 0x202227, metal: 0, rough: 0.7 }, badge: { color: 0xffffff, metal: 0.9, rough: 0.25, alpha: 1 },
   accent: { color: 0xc41a20, metal: 0, rough: 0.9 }, plate: { color: 0xffffff, metal: 0, rough: 0.45 },
 }
 export interface Edit { p?: number[]; r?: number[]; s?: number; color?: string; hidden?: boolean; d?: Bend[] }
@@ -157,7 +157,8 @@ export class View {
     const d = DEF[key], c = this.colors
     const fin = key === 'paint' ? FINISH[this.options.finish] ?? FINISH.metallic : null, coat = fin ? fin.coat : d.coat
     const kind = fin ? fin.kind : key === 'carbon' ? KIND.carbon : key === 'rubber' ? KIND.tyre : 0
-    const col = new THREE.Color(e?.color ?? (key === 'paint' ? c.paint : key === 'paint2' ? c.paint2 : key === 'rim' ? c.rim : key === 'custom' ? c.cover : key === 'caliper' ? c.caliper : key === 'accent' ? c.accent : key === 'leather' ? c.leather : d.color))
+    const col = new THREE.Color(e?.color ?? (key === 'paint' ? c.paint : key === 'paint2' ? c.paint2 : key === 'rim' ? c.rim : key === 'custom' ? c.cover : key === 'caliper' ? c.caliper : key === 'accent' ? c.accent : key === 'leather' || key === 'seam' ? c.leather : d.color))
+    if (key === 'seam') col.multiplyScalar(0.45) // stitching: the seats' own colour, in shade
     if (this.options.smoke && (key === 'redlens' || key === 'amber')) col.multiplyScalar(0.35)
     m = coat ? new THREE.MeshPhysicalMaterial({ clearcoat: coat, clearcoatRoughness: 0.03 }) : (new THREE.MeshStandardMaterial() as THREE.MeshPhysicalMaterial)
     m.color = col; m.metalness = fin ? fin.metal : d.metal; m.roughness = fin ? fin.rough : d.rough; m.side = THREE.DoubleSide

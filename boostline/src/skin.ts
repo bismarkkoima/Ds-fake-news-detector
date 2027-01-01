@@ -74,6 +74,8 @@ export function shell(s: Skin, bulge: (x: number, y: number) => number = () => 0
   const g = guide(s.ref), on: Record<string, Surface> = {}, creases: Record<string, Line[]> = {}
   // the mesh follows both edges of every fold
   for (const [name, n] of Object.entries(s.nets)) creases[name] = (n.folds ?? []).flatMap((f) => { const live = f.k.filter((p) => p[1]).map((p) => p[0]), x0 = Math.min(...live) - 0.3, x1 = Math.max(...live) + 0.3; return (f.up ? [-4.5, -2.2, -0.8, 0.8, 2.2, 4.5] : [-2.5, 2.5]).map((k) => f.line.filter((p, i) => p[0] >= x0 && p[0] <= x1 && (!f.up || i % 3 === 0 || i === f.line.length - 1)).map(([a, b]): [number, number] => (f.up ? [b + k * f.r, a] : [a, b + k * f.r])).sort((p, q) => p[0] - q[0])) }).filter((l) => l.length > 1)
+  // panels that run across the middle of the car need the same lines on the other half
+  for (const [name, n] of Object.entries(s.nets)) if (n.axis !== 'z') creases[name] = creases[name].flatMap((l) => [l, ...(n.axis === 'w' ? [0, g.U] : [0]).map((m) => l.map(([a, b]): [number, number] => [2 * m - a, b]).reverse())])
   for (const [name, n] of Object.entries(s.nets)) on[name] = n.axis === 'w'
     ? (u, y) => { let q = u, k = 1; if (q > g.U) { q = 2 * g.U - q; k = -1 } if (q < 0) { q = -q; k = -k } const [x, z, nx, nz] = g.at(q), d = height(n, q, y) + bulge(x, y) * nz ** 3; return [x + nx * d, y, k * (z + nz * d)] }
     : n.axis === 'y' ? (a, x) => [x, height(n, Math.abs(a), x), n.warp! * Math.sin((a * PI) / 2)] : n.axis === 'x' ? (z, y) => [height(n, Math.abs(z), y), y, z] : (x, y) => [x, y, height(n, x, y)]

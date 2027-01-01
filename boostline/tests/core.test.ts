@@ -2,10 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LAYOUTS, LayoutId, cylinders, exhaustLift, intakeLift, pinHeight, strokeName } from '../src/layouts'
 import { Tune, at, autoTune, boostAt, check, displacement, dyno, sprint } from '../src/sim'
+import { files, make } from './make'
 import { buildCar } from '../src/car'
-import { PARTS, buildFor, carFile, fresh, parse } from '../src/state'
-import { BUILTIN, CarShape, parseShape } from '../src/shape'
-import { readdirSync, readFileSync } from 'node:fs'
+import { buildFor, carFile, fresh, parse } from '../src/state'
+import { CarShape, parseShape } from '../src/shape'
+import { shell } from '../src/skin'
 
 const base: Tune = { layout: 'I6', bore: 86, stroke: 86, cr: 10, redline: 7000, cam: 0, headwork: 0, internals: 0, induction: 'na', boost: 0, turboSize: 0.4, intercooler: 1, injector: 440, fuel: 'p98', exhaust: 'stock', nitrous: 0, mass: 1500, tyre: 'street' }
 const turbo: Tune = { ...base, cr: 8.5, induction: 'turbo', boost: 0.8, injector: 650, internals: 1 }
@@ -79,25 +80,6 @@ test('every engine builds with clean geometry', () => {
   }
 })
 
-const files = readdirSync('cars').map((f) => parseShape(JSON.parse(readFileSync('cars/' + f, 'utf8'))))
-const make = (b: ReturnType<typeof fresh>, car: CarShape, detail = 0.4) => {
-  const t = b.tune, c = buildCar({ body: b.body, chassis: { ...(b.chassis as any), exhaust: t.exhaust, nitrous: t.nitrous, awd: t.awd }, engine: { layout: t.layout, bore: t.bore, stroke: t.stroke, induction: t.induction, turboSize: t.turboSize, nitrous: t.nitrous, cover: '' }, detail, car })
-  assert.equal(new Set(c.kit.parts.map((p) => p.id)).size, c.kit.parts.length, 'part ids are unique')
-  for (const p of c.kit.parts) for (const m of p.meshes) for (const k of ['position', 'normal']) assert.ok(m.geometry.attributes[k].array.length && m.geometry.attributes[k].array.every(Number.isFinite), `${car.name}: ${k} of ${p.id}`)
-  return c
-}
-test('every car takes every part', () => {
-  for (const car of [...BUILTIN, ...files]) {
-    const n = Math.max(...Object.values(PARTS).map((v) => v.length))
-    for (let i = 0; i < n; i++) { // each pass fits the next choice of every part, so all choices are seen
-      const b = buildFor(car)
-      for (const [k, v] of Object.entries(PARTS)) { const [g, key] = k.split('.'); (b as any)[g][key] = v[i % v.length] }
-      for (const [k, v] of Object.entries(b.body)) if (typeof v === 'boolean') (b.body as any)[k] = i % 2 === 0
-      Object.assign(b.chassis, { harness: i % 2 === 0, cage: i % 2 === 0, bigger: i * 13, ride: i % 2 ? 80 : -150, spacer: 40, camber: 10, rim: [15, 24][i % 2] })
-      make(b, car)
-    }
-  }
-})
 /** Outer size of a car's body panels, without mirrors. */
 const extent = (c: ReturnType<typeof make>, only = /^(bumper|tail$|tailgate|door|quarter|fender-[rl]|nose|roof$|sheet-)/) => {
   const lo = [9, 9, 9], hi = [-9, -9, -9]
@@ -133,6 +115,26 @@ test('the Arteon has the size on its data sheet, its own cabin and turbine rims'
     b.body.wing = wing as any; const k = make(b, car); assert.equal(k.kit.parts.find((q) => q.id === id).name, name); const w = extent(k, new RegExp(`^${id}$`)); assert.ok(w.lo[0] < -2.3 && w.lo[1] > 0.9 && w.lo[1] < 1.05 && w.hi[1] < 1.5, `${name} stands on the deck: ${w.lo} ${w.hi}`)
   }
   const wheel = extent(c, /^steering-wheel$/); assert.ok(wheel.lo[2] + wheel.hi[2] > 0.6, 'right-hand drive')
+})
+test('the X6 has the size and power on its data sheet, its own cabin and paired spokes', () => {
+  const car = files.find((c) => c.name.startsWith('BMW X6')), b = buildFor(car), c = make(b, car, 1), e = extent(c)
+  near(e.long, 4.96, 0.05, 'length'); near(e.wide, 2.004, 0.05, 'width'); near(e.tall, 1.69, 0.03, 'height'); assert.equal(b.chassis.style, 'double')
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 274 && p < 290, `power ${p}`); assert.ok(s.to100 > 6 && s.to100 < 7, `0-100 ${s.to100}`)
+  for (const [wing, id, name] of [['lip', 'wing', 'Rear spoiler'], ['none', 'wing', 'Shaved tail edge'], ['duck', 'wing', 'Ducktail'], ['gt', 'wing-top', 'GT wing']]) {
+    b.body.wing = wing as any; const k = make(b, car); assert.equal(k.kit.parts.find((q) => q.id === id).name, name); const w = extent(k, new RegExp(`^${id}$`)); assert.ok(w.lo[0] < -2.3 && w.lo[1] > 1.1 && w.lo[1] < 1.35 && w.hi[1] < 1.75, `${name} stands on the deck: ${w.lo} ${w.hi}`)
+  }
+  const plate = extent(c, /^plate-r$/); assert.ok(plate.lo[0] > e.lo[0] + 0.04, 'the rear plate sits in its recess')
+  const wheel = extent(c, /^steering-wheel$/); assert.ok(wheel.lo[2] + wheel.hi[2] > 0.6, 'right-hand drive')
+})
+test('the mesh of a measured body follows its folds on both halves of the car', () => {
+  for (const car of files.filter((c) => c.skin)) {
+    const b = shell(car.skin), has = (lines: [number, number][][], want: [number, number][]) => lines.some((l) => l.length === want.length && want.every(([x, y]) => l.some((q) => Math.abs(q[0] - x) < 1e-9 && Math.abs(q[1] - y) < 1e-9)))
+    for (const [name, lines] of Object.entries(b.creases)) if (car.skin.nets[name].axis !== 'z') for (const l of lines) {
+      const wall = car.skin.nets[name].axis === 'w', middles = wall ? [0, b.U] : [0], x = l.map((q) => q[0]) // the wall is measured round the car, from the nose to the tail
+      if (Math.min(...x) >= 0 && (!wall || Math.max(...x) <= b.U)) for (const m of middles) assert.ok(has(lines, l.map(([x, y]) => [2 * m - x, y])), `${car.name} ${name}: a fold is missing on the other side`)
+    }
+  }
 })
 test('a measured body stretches with its outline', () => {
   const car = files.find((c) => c.name.startsWith('Range')), size = (edit: (c: CarShape) => void) => { const s = structuredClone(car); edit(s); const v = parseShape(JSON.parse(JSON.stringify(s))); return extent(make(buildFor(v), v)) }

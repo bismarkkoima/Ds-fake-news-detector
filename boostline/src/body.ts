@@ -729,6 +729,14 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   // ---- structure underneath
   const liner = (x: number) => pair(at(turned([[AX.archR + 0.004, -0.15], [AX.archR + 0.004, 0.1], [0.05, 0.1]].reverse() as any, 'z', 36), x, AX.axleY, WIDE - 0.165, PI))
   const liners = merge([AX.front, AX.rear].map((x) => liner(x)))
+  // a measured body narrows towards the sills: the liner's edge stays behind its skin all the way round
+  if (car.skin) {
+    const p = liners.attributes.position
+    for (let i = 0; i < p.count; i++) {
+      const z = p.getZ(i), x = p.getX(i), ax = x > 0 ? AX.front : AX.rear
+      if (Math.abs(z) > WIDE - 0.1 && Math.hypot(x - ax, p.getY(i) - AX.axleY) > AX.archR - 0.01) p.setZ(i, Math.sign(z) * Math.min(Math.abs(z), Math.abs(side(A(x), 0)[2]) - 0.014))
+    }
+  }
   // keep only the part of the liner above the road line
   const pos = liners.attributes.position, keep: number[] = []
   for (let i = 0; i < pos.count; i += 3) if (Math.min(pos.getY(i), pos.getY(i + 1), pos.getY(i + 2)) > AX.axleY - 0.14) keep.push(i, i + 1, i + 2)

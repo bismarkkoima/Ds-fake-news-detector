@@ -15,7 +15,8 @@ The power figures are estimates for comparing builds, not tuning advice for a re
 
 ## Car files
 
-A car is a small `.json` file, separate from the app. Three come with the app's source: `cars/Lexus-LX-2025.json`, `cars/Range-Rover-Sport-2026.json` and `cars/VW-Arteon-R-Line-2018.json` (needs app 1.4). Press **Load a car file** on the
+A car is a small `.json` file, separate from the app. Four come with the app's source: `cars/Lexus-LX-2025.json`, `cars/Range-Rover-Sport-2026.json`, `cars/VW-Arteon-R-Line-2018.json` (needs app 1.4)
+and `cars/BMW-X6-xDrive35d-2026.json` (needs app 1.5). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
@@ -32,6 +33,13 @@ photos of the same model were used to measure those. No photo is part of the app
 The VW Arteon (2.0 TSI R-Line, the coupe built before the 2020 update) is made the same way, from photos of three Arteons. The black coupe gives
 the front, the rear, the cabin and the wheels. The doors, sills and bonnet creases were read from a white coupe and the straight side from a
 wagon, because reflections hide them on black paint. The rear seats, the boot and the underside are not in the photos, so those are guesses.
+
+The BMW X6 (xDrive35d M Sport, the 2023 facelift, right-hand drive) is made the same way from the owner's photos, which show the front, the
+rear, the wheels and the cabin. The straight side and the rear three-quarter view were not among them, so those were measured in two freely
+licensed photo sets of an earlier X6 with the same doors, windows and rear
+([1](https://www.pexels.com/photo/a-bmw-x6-at-the-side-of-the-road-10054992/), [2](https://www.pexels.com/photo/a-black-bmw-at-the-side-of-the-road-10054996/)).
+The engine is set to the 286 PS listed for this model in Japan ([source](https://car.motor-fan.jp/catalog/model/x6/grade/10154485)); the app has no
+diesel, so it runs on petrol there. The rear bench, the boot, the door trims' lower half and the underside are not in the photos, so those are guesses.
 
 ## Build
 
