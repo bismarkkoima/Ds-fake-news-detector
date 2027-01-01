@@ -36,8 +36,8 @@ chips. HEIF is written by an encoder that comes with the app, see [`vendor/heif`
 ## Car files
 
 A car is a small `.json` file, separate from the app. All car models are in the folder [`car-models`](../car-models) at the top of this repository: `Lexus-LX-2025.json`,
-`Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4), `BMW-X6-xDrive35d-2026.json` (needs app 1.5) and
-`Lamborghini-Urus-2021.json` (needs app 1.6). Press **Load a car file** on the
+`Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4), `BMW-X6-xDrive35d-2026.json` (needs app 1.5),
+`Lamborghini-Urus-2021.json` (needs app 1.6), `Toyota-Crown-2026.json` and `Toyota-RAV4-2026.json` (need app 1.7). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
@@ -78,6 +78,15 @@ and the yellow factory trim of [this one](https://www.pexels.com/photo/yellow-la
 [CarExpert](https://www.carexpert.com.au/lamborghini/urus/exterior-and-dimensions) and
 [Top Gear](https://topgear.com/car-reviews/lamborghini/urus/40t-fsi-v8-5dr-auto/spec). The rear bench, the boot, the roof lining and the underside are guesses.
 
+The Toyota Crown and the Toyota RAV4 (both 2026, Limited grade) are made like the Urus and also bring their own wheels (`wheel` in the car file; pick
+another rim style and the app's rims take their place). They are measured in Toyota's press photos of the
+[Crown](https://pressroom.toyota.com/album/2026-toyota-crown/), the [2023 Crown](https://pressroom.toyota.com/album/2023-toyota-crown/), which has the same body, and the
+[RAV4](https://pressroom.toyota.com/album/2026-toyota-rav4/), outside and inside. Those show left-hand-drive cars; the cabins are turned round for right-hand drive
+and can be switched back. The RAV4 came out 8 cm longer in the photos than Toyota lists, so the file also carries the listed length and the app draws the nose and the tail in to
+it. Both run Toyota's 2.5-litre hybrid. The app has no electric motors, so it drives them on the petrol engine alone: about 180 hp, where Toyota gives 236 hp for the
+RAV4's whole system ([source](https://pressroom.toyota.com/the-next-adventure-begins-2026-rav4-arrives-this-winter/)). The underside, the boot floor and whatever the photos do not show
+are guesses.
+
 ## Build
 
     npm install
@@ -101,4 +110,4 @@ The app icon comes from `art/icon.jpg`; after changing it run `python3 art/icons
 
 `src/engine.ts`, `src/chassis.ts` and `src/body.ts` build the geometry from settings and a car file (`src/shape.ts`). `src/trace.ts` is the photo tracing screen. `src/layouts.ts` holds firing orders and piston
 motion, `src/sim.ts` the power model, `src/view.ts` the renderer, `src/sets.ts` and `src/stage.ts` the photo rooms,
-`src/picture.ts` picture sizes and file types, `src/main.ts` the screens.
+`src/picture.ts` picture sizes and file types, `src/state.ts` saves and the car list (the meshes are in the browser's database), `src/boot.ts` the start, `src/main.ts` the screens.

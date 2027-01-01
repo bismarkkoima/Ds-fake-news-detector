@@ -720,7 +720,7 @@ async function openFile(f: File) {
       const j = JSON.parse(await f.text())
       if (j?.type === 'boostline-car') {
         const s = parseShape(j), mine = store.cars().filter((c) => c.name !== s.name)
-        const kept = store.setCars([...mine, s]); pickCar(s)
+        const kept = await store.setCars([...mine, s]); pickCar(s)
         if (!kept) toast('The car is loaded, but there is no room to keep it in your list.')
         return
       }
@@ -741,10 +741,10 @@ function filesPanel() {
   name.value = build.name
   return [
     h('h2', {}, 'This build'), name,
-    h('div', { class: 'btns' }, btn('Save to garage', () => {
+    h('div', { class: 'btns' }, btn('Save to garage', async () => {
       const i = g.findIndex((x) => x.build.name === build.name), item = { when: Date.now(), build: whole(slim(build)) }
       i < 0 ? g.unshift(item) : (g[i] = item)
-      toast(store.setGarage(g) ? `${build.name} is in your garage.` : 'There is no room left to save. Delete a build first.'); draw()
+      toast((await store.setGarage(g)) ? `${build.name} is in your garage.` : 'There is no room left to save. Delete a build first.'); draw()
     }, 'go'), btn('Start a new build', () => change(() => { build = fresh() }, 'shape'))),
     h('h2', {}, 'Garage'),
     g.length ? h('ul', { class: 'list' }, g.map((x, i) => h('li', { class: 'sys' }, h('button', { onclick: () => { change(() => { build = parse(x.build) }, 'shape'); toast(`Loaded ${build.name}.`) } }, x.build.name, h('small', {}, new Date(x.when).toLocaleDateString())),

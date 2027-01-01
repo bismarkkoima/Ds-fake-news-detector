@@ -90,7 +90,7 @@ export function buildFor(car: CarShape): Build {
 export const carFile = (b: Build, base: CarShape): CarShape => ({ ...base, name: b.name, badge: b.look.badge, setup: { tune: b.tune, body: b.body, chassis: b.chassis, colors: b.colors, look: b.look, edits: b.edits } })
 export const mapsOf = (b: Build): Maps => b.maps ?? autoTune(b.tune)
 
-// ---- storage. The measured meshes of a car are big, so each is kept once under its own key; builds, undo steps and the car list only name it.
+// ---- storage. The measured meshes of a car are big, so each is kept once, in the browser's database; builds, undo steps and the car list only name it.
 const CARS = 'boostline.cars', KEY = 'boostline.current', GARAGE = 'boostline.garage', MESH = 'boostline.mesh.'
 const ids = new WeakMap<object, string>(), meshes = new Map<string, object>()
 function idOf(o: object): string {
@@ -119,13 +119,48 @@ export const expand = (t: string): string => {
   const s = out.join(''); return t[1] === '1' ? s.slice(0, -1) : s
 }
 const read = (k: string) => { try { const t = localStorage.getItem(k); return t && expand(t) } catch { return null } }
+/** The place the meshes are kept in. */
+export interface Shelf { all(): Promise<[string, object][]>; put(items: [string, object][]): Promise<boolean>; drop(ids: string[]): void }
+/** The browser's own database: room for hundreds of cars. Null where there is none; the meshes then share the small storage with everything else. */
+async function database(): Promise<Shelf | null> {
+  try {
+    const db = await new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('boostline', 1); r.onupgradeneeded = () => void r.result.createObjectStore('mesh'); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = no; setTimeout(no, 5000) })
+    const run = <T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => () => T) => new Promise<T>((ok, no) => { const t = db.transaction('mesh', mode), out = f(t.objectStore('mesh')); t.oncomplete = () => ok(out()); t.onabort = t.onerror = () => no(t.error) })
+    return {
+      all: () => run('readonly', (s) => { const k = s.getAllKeys(), v = s.getAll(); return () => k.result.map((id, i) => [String(id), v.result[i]] as [string, object]) }),
+      put: (items) => run('readwrite', (s) => { for (const [id, o] of items) s.put(o, id); return () => true }).catch(() => false),
+      drop: (gone) => void run('readwrite', (s) => { for (const id of gone) s.delete(id); return () => {} }).catch(() => {}),
+    }
+  } catch { return null }
+}
+let shelf: Shelf | null = null
+const kept = new Set<string>(), going = new Map<string, Promise<boolean>>(), turns = new Map<string, number>()
+/** Puts meshes on the shelf that are not there yet. */
+function shelve(names: string[]): Promise<boolean> {
+  const todo = names.filter((id) => !kept.has(id) && !going.has(id))
+  if (todo.length) { const p = shelf!.put(todo.map((id) => [id, meshes.get(id)!])).then((ok) => { for (const id of todo) { going.delete(id); if (ok) kept.add(id) } return ok }); for (const id of todo) going.set(id, p) }
+  return Promise.all(names.map((id) => going.get(id) ?? true)).then((r) => r.every(Boolean))
+}
 /** Drops meshes that nothing names any more. */
 function sweep(also = '') {
-  const used = [CARS, KEY, GARAGE].map((k) => read(k) ?? '').join() + also
+  const used = [CARS, KEY, GARAGE].map((k) => read(k) ?? '').join() + also, gone = [...kept].filter((id) => !used.includes(id))
+  if (gone.length) { for (const id of gone) kept.delete(id); shelf?.drop(gone) }
   for (const k of Object.keys(localStorage)) if (k.startsWith(MESH) && !used.includes(k.slice(MESH.length))) localStorage.removeItem(k)
 }
-function write(k: string, x: unknown): boolean {
-  const t = slim(x), names = [...new Set([...t.matchAll(/"mesh":"([^"]+)"/g)].map((m) => m[1]))]
+/** Keeps something under a name; the answer is false when there is no room. Only new meshes take time: without them everything is written at once. */
+function write(k: string, x: unknown): Promise<boolean> {
+  const t = slim(x), names = [...new Set([...t.matchAll(/"mesh":"([^"]+)"/g)].map((m) => m[1]))], n = (turns.get(k) ?? 0) + 1; turns.set(k, n)
+  if (!shelf) return Promise.resolve(crowd(k, t, names))
+  const text = () => {
+    if (turns.get(k) !== n) return true // something newer is on its way
+    try { localStorage.setItem(k, t) } catch { return false }
+    try { sweep() } catch { /* blocked */ }
+    return true
+  }
+  return names.every((id) => kept.has(id)) ? Promise.resolve(text()) : shelve(names).then((ok) => ok && text())
+}
+/** Meshes and text together in the small storage. */
+function crowd(k: string, t: string, names: string[]): boolean {
   const go = () => { for (const id of names) if (localStorage.getItem(MESH + id) === null) localStorage.setItem(MESH + id, squeeze(JSON.stringify(meshes.get(id)))); localStorage.setItem(k, t) }
   try { go() } catch {
     try { sweep(t); go() } catch {
@@ -135,14 +170,22 @@ function write(k: string, x: unknown): boolean {
   try { sweep() } catch { /* blocked */ }
   return true
 }
-/** Saves from before 1.6 held every mesh in full, again and again; they are rewritten once. */
-function tidy() { for (const k of [CARS, KEY, GARAGE]) { const t = read(k); if (t && /"(skin|cabin)":\{"(ref|panels)"/.test(t)) try { write(k, JSON.parse(t)) } catch { /* damaged: left as it is */ } } }
-let listed = '', list: CarShape[] = []
+let listed = '', list: CarShape[] = [], soon: CarShape[] | null = null
 export const store = {
-  load(): Build { tidy(); try { const t = read(KEY); return t ? parse(whole(t)) : fresh() } catch { return fresh() } },
-  save(b: Build) { write(KEY, b) },
-  cars(): CarShape[] { try { const t = read(CARS) ?? '[]'; if (t !== listed) { list = whole(t).map(parseShape); listed = t } return [...list] } catch { return [] } },
-  setCars(c: CarShape[]) { return write(CARS, c) },
+  /** Has to be done before anything else is read. Brings saves of older versions along. */
+  async open(from: Promise<Shelf | null> = database()) {
+    shelf = await from; kept.clear(); going.clear()
+    try { for (const [id, o] of (await shelf?.all()) ?? []) { kept.add(id); if (!meshes.has(id)) { ids.set(o, id); meshes.set(id, o) } } } catch { shelf = null }
+    try {
+      // before 1.7 the meshes were in the small storage, before 1.6 every save held its own copy
+      if (shelf) for (const k of Object.keys(localStorage)) if (k.startsWith(MESH)) { const id = k.slice(MESH.length); if (meshOf(id) && (await shelve([id]))) localStorage.removeItem(k) }
+      for (const k of [CARS, KEY, GARAGE]) { const t = read(k); if (t && /"(skin|cabin)":\{"(ref|panels)"/.test(t)) try { await write(k, JSON.parse(t)) } catch { /* damaged: left as it is */ } }
+    } catch { /* blocked */ }
+  },
+  load(): Build { try { const t = read(KEY); return t ? parse(whole(t)) : fresh() } catch { return fresh() } },
+  save(b: Build) { void write(KEY, b) },
+  cars(): CarShape[] { if (soon) return [...soon]; try { const t = read(CARS) ?? '[]'; if (t !== listed) { list = whole(t).map(parseShape); listed = t } return [...list] } catch { return [] } },
+  setCars(c: CarShape[]) { soon = c; return write(CARS, c).finally(() => { if (soon === c) soon = null }) },
   garage(): { when: number; build: Build }[] { try { return whole(read(GARAGE) ?? '[]') } catch { return [] } },
   setGarage(g: { when: number; build: Build }[]) { return write(GARAGE, g) },
 }

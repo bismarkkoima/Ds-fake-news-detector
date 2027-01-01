@@ -143,6 +143,21 @@ test('the Urus has the size and power on its data sheet, its own cabin and an op
   assert.ok(mid('steering-wheel') > 0.3 && mid('gauges') > 0.3, 'right-hand drive')
   b.chassis.drive = 'left'; const l = make(b, car); assert.ok(mid('steering-wheel', l) < -0.3 && mid('gauges', l) < -0.3 && mid('pedals', l) < -0.3, 'and it can be switched to the left')
 })
+test('the Crown and the RAV4 have their listed size, their own wheels and their own cabin', () => {
+  for (const [name, long, wide, tall, tyre] of [['Toyota Crown', 4.981, 1.839, 1.539, 0.368], ['Toyota RAV4', 4.6, 1.855, 1.685, 0.368]] as const) {
+    const car = files.find((c) => c.name.startsWith(name)), b = buildFor(car), c = make(b, car, 1), e = extent(c)
+    near(e.long, long, 0.06, name + ' length'); near(e.wide, wide, 0.05, name + ' width'); near(e.tall, tall, 0.04, name + ' height')
+    assert.deepEqual(check(b.tune, autoTune(b.tune)), [], name + ': its engine is safe as delivered')
+    const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 174 && p < 190, `${name} power of its petrol engine ${p}`); assert.ok(s.to100 > 7 && s.to100 < 8.5, `${name} 0-100 ${s.to100}`)
+    const w = (q: string, k = c) => { const x = extent(k, new RegExp(`^${q}$`)); return { ...x, mid: (x.lo[2] + x.hi[2]) / 2 } }, r = w('wheel-fr')
+    near((r.hi[1] - r.lo[1]) / 2, tyre, 0.008, name + ' tyre'); assert.equal(b.chassis.style, 'own', name + ' rolls on its own wheels')
+    b.chassis.style = 'star'; const star = make(b, car); assert.notEqual(star.kit.parts.find((q) => q.id === 'wheel-fr').meshes.length, 0); near((w('wheel-fr', star).hi[1] - w('wheel-fr', star).lo[1]) / 2, tyre, 0.008, name + ' tyre with other rims'); b.chassis.style = 'own'
+    const ids = new Set(c.kit.parts.map((q) => q.id)); for (const id of ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 'pedals', 'seat-r', 'seat-l', 'seat-rear', 'extra-carpet', 'extra-boot-trim', 'extra-roof-lining', 'extra-pillar-trim']) assert.ok(ids.has(id), `${name}: ${id}`)
+    assert.ok(w('extra-fuel-flap').mid < -0.7, name + ': the fuel door is on the left'); assert.ok(w('steering-wheel').mid > 0.3 && w('gauges').mid > 0.3, name + ': right-hand drive')
+    const body = extent(c, /^(roof|door-r|door-l)$/), cabin = extent(c, /^(dash|seat-.|seat-rear|extra-(carpet|boot-trim|roof-lining|pillar-trim|overhead-console))$/); for (const i of [1, 2]) assert.ok(cabin.lo[i] > body.lo[i] - 0.01 && cabin.hi[i] < body.hi[i] + 0.01, `${name}: the cabin stays inside the body: ${cabin.lo} ${cabin.hi} in ${body.lo} ${body.hi}`)
+    b.chassis.drive = 'left'; const l = make(b, car); assert.ok(w('steering-wheel', l).mid < -0.3 && w('gauges', l).mid < -0.3 && w('pedals', l).mid < -0.1, name + ' can be switched to the left')
+  }
+})
 test('the Lexus brings its own cabin, and its screens stay readable with the wheel on the left', () => {
   const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car), c = make(b, car, 1), ids = new Set(c.kit.parts.map((q) => q.id))
   for (const id of ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 'pedals', 'seat-r', 'seat-l', 'seat-rear', 'extra-carpet', 'extra-boot-trim', 'extra-roof-lining', 'extra-pillar-trim']) assert.ok(ids.has(id), id)
@@ -186,18 +201,38 @@ test('ready-made meshes are read, stretched and refused when damaged', () => {
   const wide = structuredClone(car); wide.width *= 1.05; assert.ok(tray(parseShape(wide)).hi[2] > 0.41, 'a cabin without a measured body stretches with its car too')
   for (const bad of [['', '', ''], ['%%', b[1], b[2]], [b[0], b[1], pack(new Uint16Array([0, 1, 7]))], [b[0], b[1]], 'no']) assert.equal(cabin(bad).cabin, undefined)
 })
-test('big cars are stored once, and come back whole', () => {
-  const held = new Map<string, string>(), room = { n: 5.2e6 }
+const same = (a: unknown, b: unknown, what: string) => assert.ok(JSON.stringify(a) === JSON.stringify(b), what) // the cars are far too long to print
+/** A stand-in for the browser's small storage, with a limit like the real one. */
+const pocket = (limit: number) => {
+  const held = new Map<string, string>(), room = { n: limit }
   const box: any = new Proxy({ getItem: (k: string) => held.get(k) ?? null, removeItem: (k: string) => void held.delete(k), setItem: (k: string, v: string) => { let n = k.length + v.length; for (const [q, w] of held) if (q !== k) n += q.length + w.length; if (n > room.n) throw new Error('full'); held.set(k, v) } }, { ownKeys: () => [...held.keys()], getOwnPropertyDescriptor: (_, k) => ({ value: held.get(k as string), enumerable: true, configurable: true }) })
-  ;(globalThis as any).localStorage = box
+  ;(globalThis as any).localStorage = box; return { held, room }
+}
+test('big cars are stored once, and come back whole', async () => {
+  const { held } = pocket(5.2e6), db = new Map<string, string>(), meshed = () => [...held.keys()].filter((k) => k.includes('mesh')).length; let full = false, puts = 0
+  const shelf = async () => ({ all: async () => [...db].map(([k, v]) => [k, JSON.parse(v)] as [string, object]), put: async (l: [string, object][]) => { await new Promise((r) => setTimeout(r, 5)); if (full) return false; for (const [k, v] of l) { puts++; db.set(k, JSON.stringify(v)) } return true }, drop: (l: string[]) => { for (const k of l) db.delete(k) } })
+  const big = files.filter((c) => c.skin || c.cabin), n = big.length
+  await store.open(shelf()); assert.ok(await store.setCars(files), 'every car of the folder fits'); same(store.cars(), files, 'the car list comes back whole'); assert.equal(db.size, n); assert.equal(puts, n, 'each mesh is written once'); assert.equal(meshed(), 0)
+  assert.ok([...held.values()].join().length < 2e5, 'the small storage only names them')
+  const b = buildFor(big[0]); store.save(b); same(store.load(), b, 'a build is there at once'); same(whole(slim(b)), b, 'an undo step comes back whole'); assert.ok(slim(b).length < 12000, `and is short: ${slim(b).length}`)
+  assert.ok(await store.setGarage([{ when: 1, build: b }])); same(store.garage()[0].build, b, 'and the garage')
+  await store.open(shelf()); same(store.cars(), files, 'all of it is there after a restart'); assert.equal(puts, n)
+  assert.ok(await store.setCars([])); store.save(fresh()); assert.equal(db.size, 1, 'the garage still needs one mesh'); assert.ok(await store.setGarage([])); assert.equal(db.size, 0, 'the others are dropped')
+  // two cars in a row, without waiting for the first
+  const one = store.setCars([big[0]]); assert.equal(store.cars().length, 1, 'a car is in the list while it is being stored'); const two = store.setCars([...store.cars(), big[1]]); assert.ok((await one) && (await two)); same(store.cars(), big.slice(0, 2), 'the later list wins'); assert.equal(db.size, 2)
+  full = true; assert.equal(await store.setCars(big.slice(0, 4)), false, 'no room is reported'); same(store.cars(), big.slice(0, 2), 'and the old list stays'); full = false
+  // what version 1.6 saved moves over, and so does what came before it
+  held.clear(); db.clear(); await store.open(Promise.resolve(null)); assert.ok(await store.setCars(big.slice(0, 2))); assert.equal(meshed(), 2)
+  await store.open(shelf()); assert.equal(meshed(), 0); assert.equal(db.size, 2); same(store.cars(), big.slice(0, 2), 'saves of 1.6 come along')
+  held.clear(); db.clear(); held.set('boostline.cars', JSON.stringify([big[0]])); await store.open(shelf()); assert.ok(held.get('boostline.cars').length < 12000, 'an old list is rewritten'); assert.equal(db.size, 1); same(store.cars(), [big[0]], 'and is whole')
+  await store.open(Promise.resolve(null)); delete (globalThis as any).localStorage
+})
+test('without a database the small storage is used as well as it can be', async () => {
+  const { held, room } = pocket(5.2e6), some = files.filter((c) => c.skin).sort((a, b) => JSON.stringify(a).length - JSON.stringify(b).length).slice(0, 4); await store.open(Promise.resolve(null))
   for (const s of ['', 'a', 'ab', 'caf\u00e9 \ud83d\ude97 "x"', 'y'.repeat(40001)]) assert.equal(JSON.parse(expand(squeeze(JSON.stringify(s)))), s)
-  const same = (a: unknown, b: unknown, what: string) => assert.ok(JSON.stringify(a) === JSON.stringify(b), what) // the cars are far too long to print
-  assert.ok(store.setCars(files), 'every car of the folder fits'); same(store.cars(), files, 'the car list comes back whole')
-  const b = buildFor(files.find((c) => c.skin)); store.save(b); same(store.load(), b, 'the build comes back whole'); assert.ok(slim(b).length < 9000, `an undo step is short: ${slim(b).length}`); same(whole(slim(b)), b, 'so does an undo step')
-  assert.ok(store.setGarage([{ when: 1, build: b }])); same(store.garage()[0].build, b, 'and the garage')
-  assert.ok(store.setCars([])); store.save(fresh()); assert.equal([...held.keys()].filter((k) => k.includes('mesh')).length, 1, 'the garage still needs one mesh'); assert.ok(store.setGarage([])); assert.equal([...held.keys()].filter((k) => k.includes('mesh')).length, 0, 'the others are dropped')
-  held.set('boostline.cars', JSON.stringify([files.find((c) => c.skin)])); const old = held.get('boostline.cars').length; store.load(); assert.ok(held.get('boostline.cars').length < old / 20, 'an old list is rewritten'); assert.equal(store.cars().length, 1); assert.ok(store.cars()[0].skin.panels.length > 50)
-  room.n = [...held].reduce((n, [k, v]) => n + k.length + v.length, 0) + 5e5; assert.equal(store.setCars(files), false, 'no room is reported'); assert.equal(store.cars().length, 1, 'and the old list stays')
+  assert.ok(await store.setCars(some)); same(store.cars(), some, 'the cars come back whole')
+  const b = buildFor(some[0]); store.save(b); same(store.load(), b, 'and the build'); assert.ok(await store.setCars([some[0]])); assert.equal([...held.keys()].filter((k) => k.includes('mesh')).length, 1, 'meshes nothing needs are dropped')
+  room.n = [...held].reduce((n, [k, v]) => n + k.length + v.length, 0) + 5e4; assert.equal(await store.setCars(some), false, 'no room is reported'); assert.equal(store.cars().length, 1, 'and the old list stays')
   delete (globalThis as any).localStorage
 })
 test('the mesh of a measured body follows its folds on both halves of the car', () => {

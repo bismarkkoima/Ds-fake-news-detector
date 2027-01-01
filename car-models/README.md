@@ -9,6 +9,8 @@ Every car for the [Boostline](../boostline) app lives here, one file per car. Th
 | VW Arteon R-Line 2018 | `VW-Arteon-R-Line-2018.json` | 1.4 |
 | BMW X6 xDrive35d M Sport 2026 | `BMW-X6-xDrive35d-2026.json` | 1.5 |
 | Lamborghini Urus 2021 | `Lamborghini-Urus-2021.json` | 1.6 |
+| Toyota Crown Limited 2026 | `Toyota-Crown-2026.json` | 1.7 |
+| Toyota RAV4 Limited 2026 | `Toyota-RAV4-2026.json` | 1.7 |
 
 ## Use a car
 

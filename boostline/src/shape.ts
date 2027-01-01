@@ -96,7 +96,7 @@ const LIMIT: Record<string, [number, number]> = {
   cowl: [0.3, 1.6], doorF: [0.1, 1.3], doorM: [-0.8, 0.8], doorR: [-1.5, 0], pillarC: [-2.4, -0.4], roofF: [-0.5, 1.1], roofR: [-2.4, 0], noseSquare: [2, 8], tailSquare: [2, 8], noseRake: [0, 0.4], tailRake: [0, 0.4], crease: [0, 0.04], sill: [0.1, 0.7],
   sillF: [0.08, 0.8], sillR: [0.08, 0.8], taper: [-0.2, 0.35], kickAt: [0.1, 0.95], plateR: [0, 0.95], plateIn: [0, 0.25], wrap: [0.2, 0.98], boxy: [2.2, 6], split: [0.2, 0.8], mirror: [0.6, 2], slats: [0, 14], plateF: [0.1, 0.9], lampSkew: [0, 1], seats: [2, 5], glassTop: [0.5, 0.74], line: [0.5, 0.92], edge: [0.012, 0.07], archLip: [0, 0.05], lampSharp: [0, 0.5], loops: [0, 8], glassEdge: [0.62, 0.85],
 }
-const MATS: Mat[] = ['paint', 'paint2', 'trim', 'black', 'chrome', 'alu', 'steel', 'carbon', 'lens', 'redlens', 'amber', 'glass', 'rubber', 'white', 'red', 'yellow', 'gloss', 'dark', 'graphite', 'iron', 'wine', 'clear', 'privacy', 'leather', 'accent', 'seam', 'cloth', 'blue', 'spark', 'bronze', 'green']
+const MATS: Mat[] = ['paint', 'paint2', 'trim', 'black', 'chrome', 'alu', 'steel', 'carbon', 'lens', 'redlens', 'amber', 'glass', 'rubber', 'white', 'red', 'yellow', 'gloss', 'dark', 'graphite', 'iron', 'wine', 'clear', 'privacy', 'leather', 'accent', 'seam', 'cloth', 'blue', 'spark', 'bronze', 'green', 'silver', 'linen']
 /** Reads a car file. Missing values come from the coupe; numbers are held to sizes the builder can handle. */
 export function parseShape(j: any): CarShape {
   if (!j || j.type !== 'boostline-car' || j.v !== 1) throw new Error('This is not a Boostline car file.')

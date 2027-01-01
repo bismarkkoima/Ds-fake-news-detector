@@ -12,7 +12,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     const c = await b.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1, acceptDownloads: true })
     const p = await c.newPage(); p.setDefaultTimeout(60000)
     p.on('pageerror', (e) => errors.push(e.stack)); p.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
-    await p.goto(url); await p.waitForFunction(() => document.querySelector('.busy').hidden && boostline.view.parts.length > 100)
+    await p.goto(url); await p.waitForFunction(() => window.boostline?.view.parts.length > 100 && document.querySelector('.busy').hidden)
     p.shot = async (n) => { if (out) { await p.waitForTimeout(1500); await p.screenshot({ path: path.join(out, `${name}-${n}.png`) }) } }
     p.key = (t) => p.locator('.keys button', { hasText: t }).click()
     p.ready = () => p.waitForFunction(() => document.querySelector('.busy').hidden)
@@ -86,7 +86,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     await p.key('Files'); await p.button('Start a new build').click(); await p.ready(); assert.equal(await p.evaluate(() => boostline.build.tune.layout), 'I6')
     await p.locator('.file').first().setInputFiles(path.join(dir, 'x.json')); await p.waitForFunction(() => boostline.build.tune.layout === 'V8'); await p.ready()
     fs.writeFileSync(path.join(dir, 'bad.obj'), 'hello'); await p.locator('.file').first().setInputFiles(path.join(dir, 'bad.obj')); await p.locator('.toast', { hasText: 'No 3D shapes' }).waitFor()
-    await p.reload(); await p.waitForFunction(() => boostline?.view.parts.length > 100); assert.equal(await p.evaluate(() => boostline.build.tune.layout), 'V8', 'the build survives a restart')
+    await p.reload(); await p.waitForFunction(() => window.boostline?.view.parts.length > 100); assert.equal(await p.evaluate(() => boostline.build.tune.layout), 'V8', 'the build survives a restart')
     await p.context().close()
   }
   if (want('cars')) {
@@ -132,11 +132,15 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     assert.equal((await g()).chassis.style, 'turbine'); assert.equal(await has('extra-carpet'), true)
     await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/BMW-X6-xDrive35d-2026.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('BMW X6')); await settle(); await p.shot('x6')
     assert.equal((await g()).chassis.style, 'double'); assert.equal(await has('extra-carpet'), true)
+    for (const [f, n] of [['Toyota-Crown-2026.json', 'Toyota Crown'], ['Toyota-RAV4-2026.json', 'Toyota RAV4']]) {
+      await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/' + f)); await p.waitForFunction((n) => document.querySelector('h1').textContent.startsWith(n), n); await settle(); await p.shot(n.slice(7).toLowerCase())
+      assert.equal((await g()).chassis.style, 'own'); assert.equal(await has('extra-carpet'), true); assert.equal(await has('extra-fuel-flap'), true)
+    }
     await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/Lamborghini-Urus-2021.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('Lamborghini')); await settle(); await p.shot('urus')
     assert.equal(await has('extra-carpet'), true); assert.equal(await p.evaluate(() => boostline.view.parts.filter((q) => q.id === 'steering-wheel').length), 1)
     // every loaded car is still there after a restart, and so is the one on the stand
-    await p.reload(); await p.waitForFunction(() => boostline?.view.parts.length > 100); await p.ready(); assert.match((await g()).car.name, /^Lamborghini/); assert.equal(await has('extra-carpet'), true)
-    const kept = await p.evaluate(() => ({ names: JSON.parse(localStorage.getItem('boostline.cars')).map((c) => c.name), size: Object.entries(localStorage).reduce((n, [k, v]) => n + k.length + v.length, 0) })); for (const n of ['Lexus', 'Range', 'VW', 'BMW', 'Lamborghini']) assert.ok(kept.names.some((q) => q.startsWith(n)), n + ' is kept'); assert.ok(kept.size < 4e6, `room is left: ${kept.size}`)
+    await p.reload(); await p.waitForFunction(() => window.boostline?.view.parts.length > 100); await p.ready(); assert.match((await g()).car.name, /^Lamborghini/); assert.equal(await has('extra-carpet'), true)
+    const kept = await p.evaluate(() => ({ names: JSON.parse(localStorage.getItem('boostline.cars')).map((c) => c.name), size: Object.entries(localStorage).reduce((n, [k, v]) => n + k.length + v.length, 0) })); for (const n of ['Lexus', 'Range', 'VW', 'BMW', 'Toyota Crown', 'Toyota RAV4', 'Lamborghini']) assert.ok(kept.names.some((q) => q.startsWith(n)), n + ' is kept'); assert.ok(kept.size < 2e5, `the meshes are in the database, not here: ${kept.size}`)
     // switching cars, and a file that is not a car
     await p.button('Choose another car').click(); await p.button('Hot hatch').click(); await settle(); assert.equal((await g()).car.name, 'Hot hatch'); await p.shot('hatch')
     await p.button('Four-door sedan').click(); await settle(); await p.shot('sedan')
@@ -157,6 +161,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     await p.button('Passenger').click(); await still(); const b2 = await g(); assert.ok(b2.eye[2] < -0.2 && Math.abs(b2.fov - a.fov) < 0.5, 'the other seat, with a fresh view')
     await p.button('Rear').click(); await still(); assert.ok((await g()).eye[0] < -1, 'the back seat'); await p.shot('rear')
     await load('Lamborghini-Urus-2021.json', 'Lamborghini'); await p.button('Sit inside').click(); await still(); const u = await g(); assert.ok(u.seated && u.eye[2] > 0.2 && u.eye[1] > 1.15 && u.eye[1] < 1.45); await p.shot('urus')
+    for (const [f, n, tag] of [['Toyota-Crown-2026.json', 'Toyota Crown', 'crown'], ['Toyota-RAV4-2026.json', 'Toyota RAV4', 'rav4']]) { await load(f, n); await p.button('Sit inside').click(); await still(); const t = await g(); assert.ok(t.seated && t.eye[2] > 0.2 && t.eye[1] > 1.1 && t.eye[1] < 1.5, `${n}: ${t.eye}`); await p.shot(tag) }
     // another car, and the steering wheel on its other side
     await load('Lexus-LX-2025.json', 'Lexus')
     assert.equal((await g()).seated, false, 'a new car is shown from outside'); await p.button('Sit inside').click(); await still(); assert.ok((await g()).eye[2] > 0.2); await p.shot('lexus')

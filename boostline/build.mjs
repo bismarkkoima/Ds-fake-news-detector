@@ -10,7 +10,7 @@ if (process.argv.includes('--test')) {
   for (let i = 0; i < 4; i++) copyFileSync('dist/tests/parts.test.mjs', `dist/tests/parts-${i}.test.mjs`) // the long test runs as four shares side by side
   rmSync('dist/tests/parts.test.mjs')
 } else {
-  const js = (await build({ entryPoints: ['src/main.ts'], bundle: true, minify: true, format: 'iife', target: 'es2020', write: false, plugins: [heif] })).outputFiles[0].text
+  const js = (await build({ entryPoints: ['src/boot.ts'], bundle: true, minify: true, format: 'iife', target: 'es2020', write: false, plugins: [heif] })).outputFiles[0].text
   const css = (await build({ entryPoints: ['src/style.css'], bundle: true, minify: true, write: false, loader: { '.woff2': 'dataurl', '.woff': 'empty' } })).outputFiles[0].text
   const html = readFileSync('src/index.html', 'utf8')
     .replace('/*CSS*/', () => css.replace(/<\/style/g, '<\\/style'))

@@ -57,7 +57,7 @@ export function buildCar(s: CarSpec) {
     else {
       if (column && p.id === 'column') for (const m of p.meshes) { column.warp(m.geometry, 'cabin'); m.geometry.translate(...column.by) }
       else for (const m of p.meshes) fit.warp(m.geometry, p.id === 'cage' ? 'cage' : p.sys === 'exhaust' ? 'pipe' : p.sys === 'interior' || p.id === 'steering-wheel' || p.id === 'column' ? 'cabin' : 'floor')
-      if (p.id === 'muffler' && inside?.panels.some((t) => t.p === 'Diffuser fins')) p.home.x += 0.26 // an open diffuser with fins: the muffler sits further forward, out of sight
+      if (p.id === 'muffler' && inside?.panels.some((t) => t.p === 'Diffuser fins' || t.p === 'Exhaust tips')) p.home.x += 0.26 // an open diffuser with fins, or tips of its own: the muffler sits further forward, out of sight
       p.home.y = low - (p.id === 'ecu' && own.has('pedals') ? 0.2 : p.id === 'shifter' && own.has('console') ? 0.17 : 0) // a car with its own cabin hides the computer below the carpet and the gear linkage below its console
     }
   }

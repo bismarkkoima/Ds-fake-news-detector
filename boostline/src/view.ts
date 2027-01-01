@@ -27,7 +27,7 @@ const DEF: Record<Mat, Def> = {
   gloss: { color: 0x0b0c0e, metal: 0.3, rough: 0.25, coat: 0.8 }, privacy: { color: 0x07090b, metal: 0, rough: 0.04, alpha: 0.9 },
   carbon: { color: 0x17181a, metal: 0.25, rough: 0.4, coat: 1 }, clear: { color: 0xffffff, metal: 0, rough: 0.03, alpha: 0.13 }, caliper: { color: 0xc41a20, metal: 0.2, rough: 0.38, coat: 0.7 },
   leather: { color: 0x202227, metal: 0, rough: 0.55 }, seam: { color: 0x202227, metal: 0, rough: 0.7 }, badge: { color: 0xffffff, metal: 0.9, rough: 0.25, alpha: 1 },
-  bronze: { color: 0xb08f6e, metal: 0.85, rough: 0.36 }, green: { color: 0x7fb069, metal: 0, rough: 0.5 },
+  bronze: { color: 0xb08f6e, metal: 0.85, rough: 0.36 }, green: { color: 0x7fb069, metal: 0, rough: 0.5 }, silver: { color: 0xb4b8bb, metal: 0.3, rough: 0.42 }, linen: { color: 0xa9aaa6, metal: 0, rough: 0.95, glow: 0.16 },
   accent: { color: 0xc41a20, metal: 0, rough: 0.9 }, plate: { color: 0xffffff, metal: 0, rough: 0.45 },
 }
 export interface Edit { p?: number[]; r?: number[]; s?: number; color?: string; hidden?: boolean; d?: Bend[] }
