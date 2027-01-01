@@ -4,7 +4,7 @@ import { LAYOUTS, LayoutId, cylinders, exhaustLift, intakeLift, pinHeight, strok
 import { Tune, at, autoTune, boostAt, check, displacement, dyno, sprint } from '../src/sim'
 import { files, make } from './make'
 import { buildCar } from '../src/car'
-import { buildFor, carFile, fresh, parse } from '../src/state'
+import { buildFor, carFile, expand, fresh, parse, slim, squeeze, store, whole } from '../src/state'
 import { CarShape, parseShape } from '../src/shape'
 import { shell } from '../src/skin'
 
@@ -126,6 +126,41 @@ test('the X6 has the size and power on its data sheet, its own cabin and paired 
   }
   const plate = extent(c, /^plate-r$/); assert.ok(plate.lo[0] > e.lo[0] + 0.04, 'the rear plate sits in its recess')
   const wheel = extent(c, /^steering-wheel$/); assert.ok(wheel.lo[2] + wheel.hi[2] > 0.6, 'right-hand drive')
+})
+test('the Urus has the size and power on its data sheet, its own cabin and an open diffuser', () => {
+  const car = files.find((c) => c.name.startsWith('Lamborghini Urus')), b = buildFor(car), c = make(b, car, 1), e = extent(c)
+  near(e.long, 5.112, 0.05, 'length'); near(e.wide, 2.016, 0.05, 'width'); near(e.tall, 1.638, 0.03, 'height')
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 625 && p < 660, `power ${p}`); assert.ok(s.to100 > 3.1 && s.to100 < 4.1, `0-100 ${s.to100}`)
+  for (const [wing, id, name] of [['lip', 'wing', 'Rear spoiler'], ['duck', 'wing', 'Ducktail'], ['gt', 'wing-top', 'GT wing']]) {
+    b.body.wing = wing as any; const k = make(b, car); assert.equal(k.kit.parts.find((q) => q.id === id).name, name); const w = extent(k, new RegExp(`^${id}$`)); assert.ok(w.lo[0] < -2.2 && w.lo[1] > 1.05 && w.lo[1] < 1.35 && w.hi[1] < 1.75, `${name} stands on the deck: ${w.lo} ${w.hi}`)
+  }
+  b.body.wing = 'none' as any; assert.ok(!make(b, car).kit.parts.some((q) => q.id.startsWith('wing')), 'a shaved tail is its plain boot lid')
+  const mid = (id: string, k = c) => { const q = extent(k, new RegExp(`^${id}$`)); return (q.lo[2] + q.hi[2]) / 2 }
+  assert.ok(mid('steering-wheel') > 0.3 && mid('gauges') > 0.3, 'right-hand drive')
+  b.chassis.drive = 'left'; const l = make(b, car); assert.ok(mid('steering-wheel', l) < -0.3 && mid('gauges', l) < -0.3 && mid('pedals', l) < -0.3, 'and it can be switched to the left')
+})
+test('ready-made meshes are read, stretched and refused when damaged', () => {
+  const pack = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64'), b = [pack(new Int16Array([0, 9000, 3000, 1000, 9000, 3000, 0, 9000, 4000])), pack(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0])), pack(new Uint16Array([0, 2, 1]))]
+  const plain = files.find((c) => c.name.startsWith('Lexus')), cabin = (b: any, more = {}) => parseShape({ ...JSON.parse(JSON.stringify(plain)), cabin: { panels: [{ p: 'Tray', k: 'loft', m: 'trim', r: [[[0.05, 0.9, 0.35], [0.05, 0.9, 0.35]]], b }] }, ...more })
+  const tray = (c: CarShape) => extent(make(buildFor(c), c), /^extra-tray$/), car = cabin(b), a = tray(car)
+  near(a.lo[2], -0.4, 1e-3, 'left copy'); near(a.hi[2], 0.4, 1e-3, 'right copy'); near(a.hi[0], 0.1, 1e-3, 'its length')
+  const wide = structuredClone(car); wide.width *= 1.05; assert.ok(tray(parseShape(wide)).hi[2] > 0.41, 'a cabin without a measured body stretches with its car too')
+  for (const bad of [['', '', ''], ['%%', b[1], b[2]], [b[0], b[1], pack(new Uint16Array([0, 1, 7]))], [b[0], b[1]], 'no']) assert.equal(cabin(bad).cabin, undefined)
+})
+test('big cars are stored once, and come back whole', () => {
+  const held = new Map<string, string>(), room = { n: 5.2e6 }
+  const box: any = new Proxy({ getItem: (k: string) => held.get(k) ?? null, removeItem: (k: string) => void held.delete(k), setItem: (k: string, v: string) => { let n = k.length + v.length; for (const [q, w] of held) if (q !== k) n += q.length + w.length; if (n > room.n) throw new Error('full'); held.set(k, v) } }, { ownKeys: () => [...held.keys()], getOwnPropertyDescriptor: (_, k) => ({ value: held.get(k as string), enumerable: true, configurable: true }) })
+  ;(globalThis as any).localStorage = box
+  for (const s of ['', 'a', 'ab', 'caf\u00e9 \ud83d\ude97 "x"', 'y'.repeat(40001)]) assert.equal(JSON.parse(expand(squeeze(JSON.stringify(s)))), s)
+  const same = (a: unknown, b: unknown, what: string) => assert.ok(JSON.stringify(a) === JSON.stringify(b), what) // the cars are far too long to print
+  assert.ok(store.setCars(files), 'every car of the folder fits'); same(store.cars(), files, 'the car list comes back whole')
+  const b = buildFor(files.find((c) => c.skin)); store.save(b); same(store.load(), b, 'the build comes back whole'); assert.ok(slim(b).length < 9000, `an undo step is short: ${slim(b).length}`); same(whole(slim(b)), b, 'so does an undo step')
+  assert.ok(store.setGarage([{ when: 1, build: b }])); same(store.garage()[0].build, b, 'and the garage')
+  assert.ok(store.setCars([])); store.save(fresh()); assert.equal([...held.keys()].filter((k) => k.includes('mesh')).length, 1, 'the garage still needs one mesh'); assert.ok(store.setGarage([])); assert.equal([...held.keys()].filter((k) => k.includes('mesh')).length, 0, 'the others are dropped')
+  held.set('boostline.cars', JSON.stringify([files.find((c) => c.skin)])); const old = held.get('boostline.cars').length; store.load(); assert.ok(held.get('boostline.cars').length < old / 20, 'an old list is rewritten'); assert.equal(store.cars().length, 1); assert.ok(store.cars()[0].skin.panels.length > 50)
+  room.n = [...held].reduce((n, [k, v]) => n + k.length + v.length, 0) + 5e5; assert.equal(store.setCars(files), false, 'no room is reported'); assert.equal(store.cars().length, 1, 'and the old list stays')
+  delete (globalThis as any).localStorage
 })
 test('the mesh of a measured body follows its folds on both halves of the car', () => {
   for (const car of files.filter((c) => c.skin)) {

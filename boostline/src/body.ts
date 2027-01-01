@@ -1,7 +1,7 @@
 import { G, PI, P3, Surface, at, box, clamp, curve, cyl, ellipse, lerp, merge, mirrorZ, normalAt, outline, pair, panel, patch, plate, poly, range, smooth, tube, turned } from './geo'
 import { Kit, Mat } from './kit'
 import { COUPE, CarShape, Sheet, fitter } from './shape'
-import { CABIN, Shell, Skin, bulgeOf, morphOf, shell as shellOf, skinParts, skinSurfaces, sloping } from './skin'
+import { CABIN, Shell, Skin, bare, bulgeOf, morphOf, shell as shellOf, skinParts, skinSurfaces, sloping } from './skin'
 import * as THREE from 'three'
 
 /** The reference coupe every system under the skin is drawn for; car.ts then fits them to the chosen car. */
@@ -368,14 +368,17 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
   }
   if (spec.pins) hoodParts.push([pair(merge([hoodTip - 0.13].map((x) => { const b = top(A(x), 0.62); return merge([at(cyl(0.024, 0.004, 'y', 22), b[0], b[1] + 0.004, b[2]), at(cyl(0.006, 0.022, 'y', 10), b[0], b[1] + 0.012, b[2]), at(cyl(0.003, 0.05, 'z', 8), b[0], b[1] + 0.014, b[2])]) }))), 'chrome'])
   /** A measured car whose roof runs down to a deck: height of the deck and where its rear edge lies. */
-  const fast = skin ? sloping(shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car)), side, REAR) : null
+  const fast = skin ? sloping(shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car)), side, REAR, skin.panels) : null
   if (skin) {
     const body: Shell = shellOf(skin, bulgeFor(skin, spec.flare), morphOf(skin.from, car))
     for (const p of skinParts(skin, body, N, (t) => (t.p !== 'wing' || spec.wing === 'lip' || (!!fast && !['none', 'duck'].includes(spec.wing))) && (t.p !== 'mirror' || !race) && (t.when !== 'grille' || spec.bumper === 'stock') && (!CABIN.includes(t.p) || brings.has(t.p)), spec.bumper === 'stock' ? null : spec.bumper, swap)) {
       const own: Mat | null = p.id === 'hood' ? hoodMat : p.id === 'wing' ? wingMat : p.id === 'roof' && spec.roofCarbon ? 'carbon' : null
       kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list.map(([g, m]) => [g, own && m === 'paint' ? own : m] as [G, Mat]), ...(p.id === 'hood' ? hoodParts : []))
     }
-  } else kit.add('hood', 'Hood', 'body', 'Covers the engine bay. Vents let hot air out; a scoop feeds cool air in.', [0.25, 0.7, 0], ...hoodParts)
+  } else {
+    kit.add('hood', 'Hood', 'body', 'Covers the engine bay. Vents let hot air out; a scoop feeds cool air in.', [0.25, 0.7, 0], ...hoodParts)
+    if (car.cabin) for (const p of skinParts(car.cabin, bare(car.cabin, car), N, (t) => !CABIN.includes(t.p) || brings.has(t.p), null, swap)) kit.add(p.id, p.name, p.sys, p.info, p.explode, ...p.list)
+  }
   if (!skin) kit.add('deck', 'Rear deck', 'body', 'The strip behind the rear window. The wing bolts here.', [-0.35, 0.5, 0],
     [panel(top, range(A(tg ? -REAR + 0.7 : deck), A(deckEnd), N(8)), range(-1, 1, N(30)), LIP, 1), 'paint'])
 
@@ -559,12 +562,13 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     kit.add('canards', 'Canards', 'body', 'Small corner fins that add grip at the front.', [0.6, 0, 0], [can, 'carbon'])
   }
   // ---- wing
-  if (fast && (spec.wing === 'none' || spec.wing === 'duck')) {
-    const up = spec.wing === 'duck' ? 0.085 : 0, half = fast.half
-    const blade = (k: number, v: number): P3 => { const z = lerp(-half, half, v), x = fast.edge(z) - 0.012 + 0.3 * (1 - k), d = fast.deck(x, z); return [d[0], d[1] + 0.004 + up * k * k * (1 - 0.8 * Math.abs(v * 2 - 1) ** 5), d[2]] }
-    const V = range(0, 1, N(40)), back = panel((j, v) => { const p = blade(1, v), z = lerp(-half, half, v); return [p[0] + 0.02 * j, lerp(p[1], fast.deck(p[0], z)[1] - 0.085, j), z] }, range(0, 1, 4), V)
+  if (fast?.clean && spec.wing === 'none') { /* the boot lid ends in an edge of its own */ }
+  else if (fast && (spec.wing === 'none' || spec.wing === 'duck')) {
+    const up = spec.wing === 'duck' ? (fast.clean ? 0.055 : 0.085) : 0, fade = fast.clean ? 1 : 0.8, half = fast.half, long = fast.clean ? 0.11 : 0.3
+    const blade = (k: number, v: number): P3 => { const z = lerp(-half, half, v), x = fast.edge(z) - 0.012 + long * (1 - k), d = fast.deck(x, z); return [d[0], d[1] + 0.004 + up * k * k * (1 - fade * Math.abs(v * 2 - 1) ** 5), d[2]] }
+    const V = range(0, 1, N(40)), back = panel((j, v) => { const p = blade(1, v), z = lerp(-half, half, v); return [p[0] + 0.02 * j, lerp(p[1], fast.deck(p[0], z)[1] - (fast.clean ? 0.012 : 0.085), j), z] }, range(0, 1, 4), V)
     const ends = (v: number, m: number) => panel((k, j) => { const p = blade(k, v); return [p[0], p[1] - (0.035 + up * k * 0.2) * j, p[2] + m * 0.022 * j] }, range(0, 1, 12), range(0, 1, 3))
-    kit.add('wing', up ? 'Ducktail' : 'Shaved tail edge', 'body', up ? 'A raised edge that breaks the airflow cleanly off the tail.' : 'The tail without its spoiler.', [-0.5, 0.75, 0], [[panel(blade, range(0, 1, 12), V), back, ends(0, -1), ends(1, 1)], up ? wingMat : 'paint'])
+    kit.add('wing', up ? 'Ducktail' : 'Shaved tail edge', 'body', up ? 'A raised edge that breaks the airflow cleanly off the tail.' : 'The tail without its spoiler.', [-0.5, 0.75, 0], [[panel(blade, range(0, 1, 12), V), back, ...(fast.clean ? [] : [ends(0, -1), ends(1, 1)])], up ? wingMat : 'paint'])
   } else if (spec.wing !== 'none') {
     const foil = (chord: number, thick: number) => {
       const pts: [number, number][] = []

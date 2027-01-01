@@ -1,7 +1,7 @@
 import { G, curve, lerp, smooth } from './geo'
 import type { Mat } from './kit'
 import * as THREE from 'three'
-import { Skin, parseSkin } from './skin'
+import { Cabin, Skin, parseCabin, parseSkin } from './skin'
 
 type Pts = [number, number][]
 /** Everything that makes one car look different from another. This is what a car file holds. Metres; x forward from mid-wheelbase, y up from the road. */
@@ -44,6 +44,7 @@ export interface CarShape {
   trims: Trim[]                                       // any number of extra strips and panels, so a car file can describe its own details
   mirrorAt: [number, number, number]                  // middle of the right mirror; zeros for the usual place
   skin?: Skin                                         // a body measured from photographs; it takes the place of the panels described above
+  cabin?: Cabin                                       // dash, seats and trims drawn piece by piece, for a car without a measured body; a skin brings its own
   setup?: any                                         // colours, engine and parts the car starts with
 }
 /** A panel described by its feature lines. 'sheet': rows of points, each [around, height, lift in metres], joined row to row with a hard edge on every row unless soft.
@@ -115,7 +116,7 @@ export function parseShape(j: any): CarShape {
   s.sheets = (Array.isArray(j.sheets) ? j.sheets : []).slice(0, 80).filter((t: any) => t && ['front', 'rear'].includes(t.at) && ['sheet', 'ring'].includes(t.kind) && MATS.includes(t.mat) && Array.isArray(t.rows)
     && t.rows.length >= (t.kind === 'ring' ? 1 : 2) && t.rows.length <= 14 && t.rows.every((r: any) => Array.isArray(r) && r.length === t.rows[0].length && r.length >= 2 && r.length <= 40 && r.every((p: any) => Array.isArray(p) && p.length >= 2 && p.length <= 3 && p.every(Number.isFinite) && Math.abs(p[0]) <= 1.6 && Math.abs(p[1]) <= 1.3 && Math.abs(p[2] ?? 0) <= 0.3)))
     .map((t: any) => ({ name: String(t.name ?? 'Panel').slice(0, 40), at: t.at, kind: t.kind, mat: t.mat, rows: t.rows, w: clampN(t.w, 0.004, 0.2, 0.02), lift: clampN(t.lift, 0, 0.2, 0), thick: clampN(t.thick, 0, 0.1, 0.02), curve: clampN(t.curve, 0, 0.5, 0), soft: t.soft === true }))
-  if (Array.isArray(j.mirrorAt) && j.mirrorAt.length === 3) s.mirrorAt = [clampN(j.mirrorAt[0], -0.5, 1.6, 0), clampN(j.mirrorAt[1], 0.6, 1.8, 0), clampN(j.mirrorAt[2], 0.7, 1.3, 0)]
+  if (Array.isArray(j.mirrorAt) && j.mirrorAt.length === 3 && j.mirrorAt.some((v: any) => v !== 0)) s.mirrorAt = [clampN(j.mirrorAt[0], -0.5, 1.6, 0), clampN(j.mirrorAt[1], 0.6, 1.8, 0), clampN(j.mirrorAt[2], 0.7, 1.3, 0)]
   if (j.setup && typeof j.setup === 'object') s.setup = j.setup
   for (const k of ['shoulder', 'crown', 'roof', 'head', 'headRings', 'tail', 'tailRings', 'mouth', 'duct', 'signal', 'tailLit', 'plan', 'noseProfile', 'tailProfile', 'hoodEdge']) {
     const n = k.endsWith('Rings') ? 3 : 2, min = k.endsWith('Rings') ? 1 : 3
@@ -129,6 +130,7 @@ export function parseShape(j: any): CarShape {
   else s.doorR = Math.min(s.doorF - 0.5, s.doorR)
   s.pillarC = Math.min(s.doorR - 0.12, s.pillarC)
   s.skin = parseSkin(j.skin, MATS, s)
+  s.cabin = s.skin ? undefined : parseCabin(j.cabin, MATS, s)
   return s
 }
 const clampN = (x: any, a: number, b: number, d: number) => (Number.isFinite(x) ? Math.min(b, Math.max(a, x)) : d)

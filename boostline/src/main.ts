@@ -9,7 +9,7 @@ import { MapView } from './mapview'
 import { FUELS, LOAD, Point, RPM, Warning, at as sample, boostAt, boosted, check, displacement, dyno, knockLimit, sprint } from './sim'
 import { Sound } from './sound'
 import { BUILTIN, COUPE, CarShape, parseShape, roofTop } from './shape'
-import { Build, Shape, buildFor, carFile, fresh, mapsOf, parse, store } from './state'
+import { Build, Shape, buildFor, carFile, fresh, mapsOf, parse, slim, store, whole } from './state'
 import { Trace } from './trace'
 import { Bend, Seat, Shade, View } from './view'
 
@@ -76,9 +76,9 @@ function toast(t: string, ms = 4200) {
 let pending = 0
 /** Runs a change, remembers how to undo it, and rebuilds only what it touched. */
 function change(f: () => void, what: 'shape' | 'color' | 'sim' | 'edit' = 'sim') {
-  const before = JSON.stringify(build)
+  const before = slim(build)
   f()
-  if (JSON.stringify(build) === before) return draw()
+  if (slim(build) === before) return draw()
   undo.push(before); if (undo.length > 60) undo.shift()
   redo.length = 0
   apply(what)
@@ -91,7 +91,7 @@ function apply(what: 'shape' | 'color' | 'sim' | 'edit') {
 }
 function step(from: string[], to: string[]) {
   if (!from.length) return
-  to.push(JSON.stringify(build)); build = JSON.parse(from.pop()); apply('shape')
+  to.push(slim(build)); build = whole(from.pop()); apply('shape')
 }
 function simulate() {
   const m = mapsOf(build)
@@ -649,12 +649,12 @@ function filesPanel() {
   return [
     h('h2', {}, 'This build'), name,
     h('div', { class: 'btns' }, btn('Save to garage', () => {
-      const i = g.findIndex((x) => x.build.name === build.name), item = { when: Date.now(), build: structuredClone(build) }
+      const i = g.findIndex((x) => x.build.name === build.name), item = { when: Date.now(), build: whole(slim(build)) }
       i < 0 ? g.unshift(item) : (g[i] = item)
       toast(store.setGarage(g) ? `${build.name} is in your garage.` : 'There is no room left to save. Delete a build first.'); draw()
     }, 'go'), btn('Start a new build', () => change(() => { build = fresh() }, 'shape'))),
     h('h2', {}, 'Garage'),
-    g.length ? h('ul', { class: 'list' }, g.map((x, i) => h('li', { class: 'sys' }, h('button', { onclick: () => { change(() => { build = parse(JSON.stringify(x.build)) }, 'shape'); toast(`Loaded ${build.name}.`) } }, x.build.name, h('small', {}, new Date(x.when).toLocaleDateString())),
+    g.length ? h('ul', { class: 'list' }, g.map((x, i) => h('li', { class: 'sys' }, h('button', { onclick: () => { change(() => { build = parse(x.build) }, 'shape'); toast(`Loaded ${build.name}.`) } }, x.build.name, h('small', {}, new Date(x.when).toLocaleDateString())),
       h('button', { class: 'eye', onclick: () => { if (confirmDel === i) { g.splice(i, 1); store.setGarage(g); confirmDel = -1 } else confirmDel = i; draw() } }, confirmDel === i ? 'Tap to delete' : 'Delete')))) : h('p', {}, 'Saved builds appear here.'),
     h('h2', {}, 'Add a shape'),
     h('div', { class: 'seg grid', style: 'grid-template-columns:repeat(3,1fr)' }, Object.entries(SHAPES).map(([k, l]) => h('button', { onclick: () => {

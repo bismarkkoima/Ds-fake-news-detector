@@ -9,8 +9,13 @@ export interface Net { axis: 'w' | 'x' | 'y' | 'z'; a: [number, number]; b: [num
 export interface Fold { line: Line; k: Line; r: number; side: 1 | -1; up?: boolean }
 /** 'panel': cut to outlines, the first ring is the edge and the others are openings. 'mesh': bars in a pattern, cut off at the ring. 'loft': rows of points in space joined to a skin.
  *  'tube': a bar along points in space. `one`: made just once, where it is drawn. Outlines that start and end on the middle of the car are mirrored into one piece, others are made for both sides. */
-export interface SkinPanel { p: string; k: 'panel' | 'mesh' | 'loft' | 'tube'; f?: string; m: Mat; r: number[][][]; lift: number; thick: number; pat?: 'hex' | 'loops' | 'diamond' | 'fins'; s?: number; w?: number; when?: 'grille'; one?: boolean }
+export interface SkinPanel { p: string; k: 'panel' | 'mesh' | 'loft' | 'tube'; f?: string; m: Mat; r: number[][][]; lift: number; thick: number; pat?: 'hex' | 'loops' | 'diamond' | 'fins'; s?: number; w?: number; when?: 'grille'; one?: boolean; b?: Baked }
+/** A finished shape, for bodies with flat facets and crisp edges that smooth nets cannot follow and for cabins with thousands of small details: points in tenths of a millimetre, normals and triangles, packed as text.
+ *  `r` stays the outline of a 'panel'; for a 'loft' it holds two points in its middle. */
+export type Baked = [string, string, string]
 export interface Skin { ref: [number, number, number, number, number]; nets: Record<string, Net>; panels: SkinPanel[]; from: Outline }
+/** A cabin on its own, for a car whose body is drawn from outlines. */
+export type Cabin = Pick<Skin, 'panels' | 'from'>
 /** The side view the body was measured with. When someone drags that outline later, the measured body stretches along. */
 export type Outline = Record<'front' | 'rear' | 'width' | 'axleF' | 'axleR' | 'tyre' | 'arch' | 'sill' | 'sillF' | 'sillR' | 'doorF' | 'doorM' | 'roofW', number> & Record<'shoulder' | 'crown' | 'roof', Line>
 const SIZES = ['front', 'rear', 'width', 'axleF', 'axleR', 'tyre', 'arch', 'sill', 'sillF', 'sillR', 'doorF', 'doorM', 'roofW'] as const, LINES = ['shoulder', 'crown', 'roof'] as const
@@ -68,7 +73,9 @@ export function height(n: Net, a: number, b: number): number {
   return v
 }
 
-export interface Shell { U: number; on: Record<string, Surface>; raw: Record<string, Surface>; move: Morph | null; creases: Record<string, Line[]>; fine: Record<string, boolean>; over: (x: number, z: number) => number }
+export interface Shell { U: number; on: Record<string, Surface>; raw: Record<string, Surface>; move: Morph | null; creases: Record<string, Line[]>; fine: Record<string, boolean>; over: (x: number, z: number) => number; push?: (x: number, y: number) => number }
+/** Stands in for the surfaces of a car without a measured body: its cabin needs only to know how to stretch. */
+export const bare = (c: Cabin, car: Outline): Shell => ({ U: 0, on: {}, raw: {}, move: morphOf(c.from, car), creases: {}, fine: {}, over: () => 0 })
 /** Turns the nets into surfaces. `bulge` pushes the lower body outwards, for wider arches. */
 export function shell(s: Skin, bulge: (x: number, y: number) => number = () => 0, move: Morph | null = null): Shell {
   const g = guide(s.ref), on: Record<string, Surface> = {}, creases: Record<string, Line[]> = {}
@@ -83,7 +90,7 @@ export function shell(s: Skin, bulge: (x: number, y: number) => number = () => 0
   const rise = (n: Net, z: number, x: number, up: number) => { let a = n.b[0], b = n.b[1]; if ((height(n, z, b) - x) * up < 0) return 9; if ((height(n, z, a) - x) * up > 0) return a; for (let i = 0; i < 26; i++) { const m = (a + b) / 2; if ((height(n, z, m) - x) * up > 0) b = m; else a = m } return a }
   /** Height of the cabin's outer skin above a point: windshield, roof or rear window, whichever is lowest there. */
   const over = (x: number, z: number) => { z = Math.abs(z); return Math.min(height(roof, (Math.asin(Math.min(1, z / roof.warp!)) * 2) / PI, x), rise(sh, z, x, -1), rise(bk, z, x, 1)) }
-  return { U: g.U, raw: on, on: move ? Object.fromEntries(Object.entries(on).map(([k, f]) => [k, (u: number, v: number) => move.at(f(u, v))])) : on, move, creases, fine: Object.fromEntries(Object.entries(s.nets).map(([k, n]) => [k, !!n.folds?.some((f) => f.up)])), over }
+  return { U: g.U, raw: on, on: move ? Object.fromEntries(Object.entries(on).map(([k, f]) => [k, (u: number, v: number) => move.at(f(u, v))])) : on, move, creases, fine: Object.fromEntries(Object.entries(s.nets).map(([k, n]) => [k, !!n.folds?.some((f) => f.up)])), over, push: bulge }
 }
 
 /** The three surfaces the aftermarket parts are placed on, taken from the measured body. */
@@ -116,10 +123,18 @@ export function skinSurfaces(s: Skin, o: { front: number; rear: number; wide: nu
 /** Builds the panels of one part. */
 export function skinPanel(body: Shell, t: SkinPanel, N: (n: number) => number): { g: G; twin: boolean } {
   const f = t.f ? body.on[t.f] : null, end = t.f === 'wall' ? body.U : -1, mid = (a: number) => t.f !== 'flank' && (a === 0 || Math.abs(a - end) < 1e-3)
+  let free = (p: P3) => p
   if (body.move && (t.k === 'loft' || t.k === 'tube')) { // free pieces go along; those that must keep their shape move as one block
     const to = body.move, all = t.r.flat() as P3[], c = [0, 1, 2].map((i) => (Math.min(...all.map((p) => p[i])) + Math.max(...all.map((p) => p[i]))) / 2) as P3, solid = t.p === 'mirror' || (t.p !== 'dash' && CABIN.includes(t.p)), home = solid ? HOLD[t.p] ?? c : c, d = to.at(home).map((v, i) => v - home[i])
-    t = { ...t, r: t.r.map((r) => r.map((p) => (solid ? p.map((v, i) => v + d[i]) : to.at(p as P3)))) }
+    free = (p) => (solid ? (p.map((v, i) => v + d[i]) as P3) : to.at(p))
+    t = { ...t, r: t.r.map((r) => r.map((p) => free(p as P3))) }
   }
+  const ready = (b: Baked, at: (p: P3) => P3) => {
+    const g = new THREE.BufferGeometry(), { v, n, t: tri } = unpack(b)!
+    for (let i = 0; i < v.length; i += 3) v.set(at([v[i], v[i + 1], v[i + 2]]), i)
+    g.setAttribute('position', new THREE.BufferAttribute(v, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(new THREE.BufferAttribute(tri, 1)); return g
+  }
+  if (t.k === 'loft' && t.b) return { g: ready(t.b, free), twin: true }
   if (t.k === 'loft') {
     const twin = !t.r.every((r) => r[0][2] === 0), rows = t.r.map((r) => (twin ? r : [...r.slice(1).reverse().map(([x, y, z]) => [x, y, -z]), ...r]))
     const g = panel((i, j) => rows[Math.round(i)][Math.round(j)] as P3, range(0, rows.length - 1, rows.length - 1), range(0, rows[0].length - 1, rows[0].length - 1), 0)
@@ -127,6 +142,10 @@ export function skinPanel(body: Shell, t: SkinPanel, N: (n: number) => number): 
   }
   if (t.k === 'tube') { const p = t.r[0] as P3[], twin = p[0][2] !== 0, l = twin ? p : [...p.slice(1).reverse().map(([x, y, z]) => [x, y, -z] as P3), ...p]; return { g: tube(l, t.w ?? 0.01, Math.max(6, l.length * 3), 8), twin } }
   const outer = t.r[0], twin = !(mid(outer[0][0]) && mid(outer[outer.length - 1][0]))
+  if (t.b) {
+    const push = t.f === 'wall' ? body.push : null, g = ready(t.b, ([x, y, z]) => { const p: P3 = [x, y, push ? z + Math.sign(z) * push(x, y) * smooth(0.55, 0.92, Math.abs(z)) : z]; return body.move ? body.move.at(p) : p })
+    return { g: twin ? g : pair(g), twin }
+  }
   const join = (r: number[][]): Line => (mid(r[0][0]) && mid(r[r.length - 1][0]) ? (() => { const back = r[0][0] === 0 ? 0 : 2 * end, q = r.map(([a, b]) => [mid(a) ? (back ? end : 0) : a, b] as [number, number]); return [...q, ...q.slice(1, -1).reverse().map(([a, b]) => [back - a, b] as [number, number])] })() : r as Line)
   const other = (r: number[][]): Line => r.map(([a, b]) => [(outer[0][0] === 0 ? 0 : 2 * end) - a, b] as [number, number]).reverse()
   const rings = [join(outer), ...t.r.slice(1).flatMap((r) => (twin || (mid(r[0][0]) && mid(r[r.length - 1][0])) ? [join(r)] : [r as Line, other(r)]))]
@@ -137,12 +156,19 @@ export function skinPanel(body: Shell, t: SkinPanel, N: (n: number) => number): 
   return { g: cutPanel(f!, rings, { du: (body.fine[t.f!] ? 0.2 : 0.56) / N(12), dv: 0.26 / N(12), lift: t.lift, thick: t.thick, flip, creases: body.creases[t.f!] }), twin }
 }
 /** For a measured car whose roof slopes down to a deck, as on a coupe: points on the deck, and x of its rear edge for each z. Null when the back is upright. */
-export function sloping(body: Shell, side: Surface, rear: number): { deck: (x: number, z: number) => P3; edge: (z: number) => number; half: number } | null {
+export function sloping(body: Shell, side: Surface, rear: number, panels: SkinPanel[] = []): { deck: (x: number, z: number) => P3; edge: (z: number) => number; half: number; clean: boolean } | null {
   const m = body.move, deck = (x: number, z: number): P3 => { const q = m ? m.back(x) : x, p: P3 = [q, body.over(q, z), z]; return m ? m.at(p) : p }
   let top = 0; for (let x = -1.6; x < 0.6; x += 0.1) top = Math.max(top, deck(x, 0)[1])
   if (top - deck(-rear + 0.5, 0)[1] < 0.2) return null
+  // a ready-made lid reaches its own edge, so it needs nothing in place of a removed spoiler
+  const lid = panels.filter((t) => t.b && t.p === 'tail' && t.f === 'roof' && t.m === 'paint').flatMap((t) => { const { v, n } = unpack(t.b)!; return Array.from({ length: v.length / 3 }, (_, i) => { const p: P3 = [v[3 * i], v[3 * i + 1], v[3 * i + 2]]; return { p: m ? m.at(p) : p, up: n[3 * i + 1] > 0.5 } }) })
+  if (lid.length) {
+    const wide = Math.max(...lid.map(({ p }) => p[2])), low = Array.from({ length: 13 }, (_, i) => (i / 12) * (wide - 0.01)).map((z): [number, number] => [z, Math.min(...lid.filter(({ p }) => Math.abs(p[2] - z) < wide / 16).map(({ p }) => p[0]))])
+    const skin = lid.filter((q) => q.up).map((q) => q.p), on = (x: number, z: number): P3 => { let a = 0, b = 0; for (const p of skin) { const w = 1 / ((p[0] - x) ** 2 + (p[2] - Math.abs(z)) ** 2 + 1e-5) ** 2; a += w * p[1]; b += w } return [x, a / b, z] }
+    return { deck: on, edge: (z) => alongLine(low, Math.abs(z)), half: wide - 0.06, clean: true }
+  }
   const line = Array.from({ length: 60 }, (_, i) => side(PI - i * 0.022, 1)).map((p): [number, number] => [Math.abs(p[2]), p[0]]).sort((a, b) => a[0] - b[0])
-  return { deck, edge: (z) => alongLine(line, Math.abs(z)), half: 0.605 }
+  return { deck, edge: (z) => alongLine(line, Math.abs(z)), half: 0.605, clean: false }
 }
 /** Runs of bars that cover an outline: honeycomb, long flat loops, crossed bars or level fins. */
 export function pattern(ring: Line, pat: string, s: number): Line[] {
@@ -212,8 +238,8 @@ export const CABIN = ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 
 const TWIN = new Set(['seat', 'fender', 'door', 'door-rear', 'quarter', 'window', 'headlamp', 'taillamp', 'indicator', 'mirror'])
 export type SkinPart = { id: string; name: string; sys: Sys; info: string; explode: P3; list: [G, Mat][] }
 const PEDALS = 0.77
-/** All parts cut from the measured body. */
-export function skinParts(s: Skin, body: Shell, N: (n: number) => number, keep: (t: SkinPanel) => boolean, grid: 'open' | 'mesh' | null = null, swap = false): SkinPart[] {
+/** All parts cut from the measured body, or the pieces of a cabin on its own. */
+export function skinParts(s: Cabin, body: Shell, N: (n: number) => number, keep: (t: SkinPanel) => boolean, grid: 'open' | 'mesh' | null = null, swap = false): SkinPart[] {
   const out = new Map<string, SkinPart>()
   const put = (id: string, name: string, sys: Sys, info: string, explode: P3, g: G, m: Mat) => { if (!out.has(id)) out.set(id, { id, name, sys, info, explode, list: [] }); const l = out.get(id)!.list, had = l.find((x) => x[1] === m); if (had) had[0] = merge([had[0], g]); else l.push([g, m]) }
   for (const own of s.panels) {
@@ -227,8 +253,29 @@ export function skinParts(s: Skin, body: Shell, N: (n: number) => number, keep: 
   return [...out.values()]
 }
 
+/** Reads a baked shape: three base64 strings holding points in tenths of a millimetre, normals and triangles. */
+function unpack(b: any): { v: Float32Array; n: Float32Array; t: Uint16Array } | null {
+  if (!Array.isArray(b) || b.length !== 3 || !b.every((x) => typeof x === 'string' && x.length < 600000)) return null
+  const raw = (s: string) => { const t = atob(s), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return u.buffer }
+  try {
+    const v = new Int16Array(raw(b[0])), n = new Int8Array(raw(b[1])), t = new Uint16Array(raw(b[2])), c = v.length / 3
+    if (!c || v.length % 3 || n.length !== v.length || !t.length || t.length % 3 || t.some((i) => i >= c)) return null
+    return { v: Float32Array.from(v, (x) => x / 1e4), n: Float32Array.from(n, (x) => x / 127), t }
+  } catch { return null }
+}
 const num = (x: any, a: number, b: number, d: number) => (Number.isFinite(x) ? clamp(x, a, b) : d)
 const pts = (l: any, n: number, most: number) => Array.isArray(l) && l.length >= 2 && l.length <= most && l.every((p: any) => Array.isArray(p) && p.length === n && p.every((x: any) => Number.isFinite(x) && Math.abs(x) < 20))
+const readPanels = (list: any, mats: readonly string[], nets: Record<string, Net>): SkinPanel[] => (Array.isArray(list) ? list : []).slice(0, 900).filter((t: any) => t && ['panel', 'mesh', 'loft', 'tube'].includes(t.k) && mats.includes(t.m) && Array.isArray(t.r) && t.r.length > 0 && t.r.length <= 160 && (t.b === undefined || ((t.k === 'panel' || t.k === 'loft') && !!unpack(t.b))) && (t.k === 'panel' || t.k === 'mesh' ? nets[t.f] && t.r.every((r: any) => pts(r, 2, 200) && r.length >= 3) : t.r.every((r: any) => pts(r, 3, 120)) && (t.k === 'tube' || t.r.every((r: any) => r.length === t.r[0].length))))
+    .map((t: any): SkinPanel => ({ p: String(t.p ?? 'Panel').slice(0, 40), k: t.k, f: t.f, m: t.m, r: t.r, lift: num(t.lift, -0.2, 0.1, 0), thick: num(t.thick, 0, 0.1, 0), pat: ['hex', 'loops', 'diamond', 'fins'].includes(t.pat) ? t.pat : 'hex', s: num(t.s, 0.008, 0.2, 0.03), w: num(t.w, 0.001, 0.1, 0.004), when: t.when === 'grille' ? 'grille' : undefined, one: t.one === true || undefined, ...(t.b === undefined ? {} : { b: t.b }) }))
+const readFrom = (f: any, shape: Outline): Outline => {
+  const sound = f && SIZES.every((k) => Number.isFinite(f[k]) && Math.abs(f[k]) < 4) && LINES.every((k) => pts(f[k], 2, 40)) && f.width > 1 && f.roofW > 0.5 && f.arch > 0.2 && f.front > f.axleF && f.rear > -f.axleR
+  return outlineOf(sound ? f : shape)
+}
+/** Reads a cabin that comes without a measured body: free pieces only. */
+export function parseCabin(j: any, mats: readonly string[], shape: Outline): Cabin | undefined {
+  const panels = j && typeof j === 'object' ? readPanels(j.panels, mats, {}) : []
+  return panels.length ? { panels, from: readFrom(j.from, shape) } : undefined
+}
 /** Reads the measured body of a car file; anything out of order makes the whole body fall back to the simple shape. */
 export function parseSkin(j: any, mats: readonly string[], shape: Outline): Skin | undefined {
   if (!j || typeof j !== 'object' || !j.nets || !pts([j.ref, j.ref], 5, 2)) return undefined
@@ -241,8 +288,6 @@ export function parseSkin(j: any, mats: readonly string[], shape: Outline): Skin
     const folds = (Array.isArray(n.folds) ? n.folds : []).slice(0, 12).filter((f: any) => f && pts(f.line, 2, 40) && pts(f.k, 2, 40)).map((f: any) => ({ line: f.line, k: f.k, r: num(f.r, 0.002, 0.2, 0.012), side: f.side === -1 ? -1 : 1, up: f.up === true }))
     nets[name] = { axis: n.axis, a: n.a, b: n.b, na, nb, ev, warp: num(n.warp, 0.4, 1.3, 1), folds, c: n.c }
   }
-  const panels = (Array.isArray(j.panels) ? j.panels : []).slice(0, 900).filter((t: any) => t && ['panel', 'mesh', 'loft', 'tube'].includes(t.k) && mats.includes(t.m) && Array.isArray(t.r) && t.r.length > 0 && t.r.length <= 160 && (t.k === 'panel' || t.k === 'mesh' ? nets[t.f] && t.r.every((r: any) => pts(r, 2, 200) && r.length >= 3) : t.r.every((r: any) => pts(r, 3, 120)) && (t.k === 'tube' || t.r.every((r: any) => r.length === t.r[0].length))))
-    .map((t: any) => ({ p: String(t.p ?? 'Panel').slice(0, 40), k: t.k, f: t.f, m: t.m, r: t.r, lift: num(t.lift, -0.2, 0.1, 0), thick: num(t.thick, 0, 0.1, 0), pat: ['hex', 'loops', 'diamond', 'fins'].includes(t.pat) ? t.pat : 'hex', s: num(t.s, 0.008, 0.2, 0.03), w: num(t.w, 0.001, 0.1, 0.004), when: t.when === 'grille' ? 'grille' : undefined, one: t.one === true || undefined }))
-  const f = j.from, sound = f && SIZES.every((k) => Number.isFinite(f[k]) && Math.abs(f[k]) < 4) && LINES.every((k) => pts(f[k], 2, 40)) && f.width > 1 && f.roofW > 0.5 && f.arch > 0.2 && f.front > f.axleF && f.rear > -f.axleR
-  return panels.length ? { ref: j.ref, nets, panels, from: outlineOf(sound ? f : shape) } : undefined
+  const panels = readPanels(j.panels, mats, nets)
+  return panels.length ? { ref: j.ref, nets, panels, from: readFrom(j.from, shape) } : undefined
 }

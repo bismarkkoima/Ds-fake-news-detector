@@ -17,7 +17,8 @@ The power figures are estimates for comparing builds, not tuning advice for a re
 ## Car files
 
 A car is a small `.json` file, separate from the app. All car models are in the folder [`car-models`](../car-models) at the top of this repository: `Lexus-LX-2025.json`,
-`Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4) and `BMW-X6-xDrive35d-2026.json` (needs app 1.5). Press **Load a car file** on the
+`Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4), `BMW-X6-xDrive35d-2026.json` (needs app 1.5) and
+`Lamborghini-Urus-2021.json` (needs app 1.6). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
@@ -41,6 +42,16 @@ licensed photo sets of an earlier X6 with the same doors, windows and rear
 ([1](https://www.pexels.com/photo/a-bmw-x6-at-the-side-of-the-road-10054992/), [2](https://www.pexels.com/photo/a-black-bmw-at-the-side-of-the-road-10054996/)).
 The engine is set to the 286 PS listed for this model in Japan ([source](https://car.motor-fan.jp/catalog/model/x6/grade/10154485)); the app has no
 diesel, so it runs on petrol there. The rear bench, the boot, the door trims' lower half and the underside are not in the photos, so those are guesses.
+
+The Lamborghini Urus (2021, right-hand drive) has a body of flat facets and sharp folds, which smooth nets cannot follow. Its panels were solved
+as a faceted surface through the folds seen in the photos and are stored as ready-made meshes (`b` in a panel, `src/skin.ts` in the app); its
+cabin is stored the same way. The sale listing it was asked for could not be opened by an automated visitor, so the shape comes from freely
+licensed photos of several Uruses ([front](https://www.pexels.com/photo/red-lamborghini-urus-parked-on-street-close-up-photo-12253005/),
+[side](https://www.pexels.com/photo/white-lamborghini-urus-in-garage-15489298/), [rear](https://www.pexels.com/photo/back-of-an-orange-lamborghini-urus-26673801/),
+[cabin](https://www.pexels.com/photo/lamborghini-car-interior-19223070/), [seats](https://www.pexels.com/photo/black-and-yellow-seat-of-lamborghini-18536578/))
+and the yellow factory trim of [this one](https://www.pexels.com/photo/yellow-lamborghini-urus-9145472/). Size and power follow
+[CarExpert](https://www.carexpert.com.au/lamborghini/urus/exterior-and-dimensions) and
+[Top Gear](https://topgear.com/car-reviews/lamborghini/urus/40t-fsi-v8-5dr-auto/spec). The rear bench, the boot, the roof lining and the underside are guesses.
 
 ## Build
 

@@ -48,8 +48,8 @@ function cleanEdits(j: any): Record<string, Edit> {
   return out
 }
 /** Reads a saved build, filling anything missing and refusing files that are not ours. */
-export function parse(text: string): Build {
-  const j = JSON.parse(text)
+export function parse(from: string | object): Build {
+  const j: any = typeof from === 'string' ? JSON.parse(from) : from
   if (!j || j.v !== 1 || !j.tune || !j.body) throw new Error('This is not a Boostline build file.')
   const f = fresh()
   const same = (a: any, b: any) => { for (const k in a) if (b && typeof b[k] === typeof a[k]) a[k] = b[k]; return a }
@@ -90,13 +90,59 @@ export function buildFor(car: CarShape): Build {
 export const carFile = (b: Build, base: CarShape): CarShape => ({ ...base, name: b.name, badge: b.look.badge, setup: { tune: b.tune, body: b.body, chassis: b.chassis, colors: b.colors, look: b.look, edits: b.edits } })
 export const mapsOf = (b: Build): Maps => b.maps ?? autoTune(b.tune)
 
-const CARS = 'boostline.cars', KEY = 'boostline.current', GARAGE = 'boostline.garage'
-const read = (k: string) => { try { return localStorage.getItem(k) } catch { return null } }
+// ---- storage. The measured meshes of a car are big, so each is kept once under its own key; builds, undo steps and the car list only name it.
+const CARS = 'boostline.cars', KEY = 'boostline.current', GARAGE = 'boostline.garage', MESH = 'boostline.mesh.'
+const ids = new WeakMap<object, string>(), meshes = new Map<string, object>()
+function idOf(o: object): string {
+  const had = ids.get(o); if (had) return had
+  const t = JSON.stringify(o); let a = 0xdeadbeef, b = 0x41c6ce57
+  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677) }
+  const id = [a, b, t.length].map((n) => (n >>> 0).toString(36)).join('-'); ids.set(o, id); if (!meshes.has(id)) meshes.set(id, o); return id
+}
+/** A build, or a list of cars, as short text: every measured mesh is replaced by its name. */
+export const slim = (x: unknown): string => JSON.stringify(x, (k, v) => ((k === 'skin' || k === 'cabin') && Array.isArray(v?.panels) ? { mesh: idOf(v) } : v))
+/** The reverse of `slim`. */
+export const whole = (t: string): any => JSON.parse(t, (k, v) => ((k === 'skin' || k === 'cabin') && typeof v?.mesh === 'string' ? meshOf(v.mesh) : v))
+function meshOf(id: string): object | undefined {
+  if (!meshes.has(id)) { const t = read(MESH + id); if (t) try { const o = JSON.parse(t); ids.set(o, id); meshes.set(id, o) } catch { /* damaged: the car falls back to its outline */ } }
+  return meshes.get(id)
+}
+/** Two letters in one character: browsers count characters, so twice as many cars fit. */
+export const squeeze = (t: string): string => {
+  t = t.replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')); const out = ['\x01' + (t.length & 1)]
+  for (let i = 0; i < t.length; i += 16384) { const n = Math.min(16384, t.length - i), u = new Uint16Array((n + 1) >> 1); for (let j = 0; j < n; j += 2) u[j >> 1] = t.charCodeAt(i + j) | ((t.charCodeAt(i + j + 1) || 0) << 7); out.push(String.fromCharCode(...u)) }
+  return out.join('')
+}
+export const expand = (t: string): string => {
+  if (t[0] !== '\x01') return t
+  const out: string[] = []; for (let i = 2; i < t.length; i += 8192) { const n = Math.min(8192, t.length - i), u = new Uint8Array(n * 2); for (let j = 0; j < n; j++) { const c = t.charCodeAt(i + j); u[2 * j] = c & 127; u[2 * j + 1] = c >> 7 } out.push(String.fromCharCode(...u)) }
+  const s = out.join(''); return t[1] === '1' ? s.slice(0, -1) : s
+}
+const read = (k: string) => { try { const t = localStorage.getItem(k); return t && expand(t) } catch { return null } }
+/** Drops meshes that nothing names any more. */
+function sweep(also = '') {
+  const used = [CARS, KEY, GARAGE].map((k) => read(k) ?? '').join() + also
+  for (const k of Object.keys(localStorage)) if (k.startsWith(MESH) && !used.includes(k.slice(MESH.length))) localStorage.removeItem(k)
+}
+function write(k: string, x: unknown): boolean {
+  const t = slim(x), names = [...new Set([...t.matchAll(/"mesh":"([^"]+)"/g)].map((m) => m[1]))]
+  const go = () => { for (const id of names) if (localStorage.getItem(MESH + id) === null) localStorage.setItem(MESH + id, squeeze(JSON.stringify(meshes.get(id)))); localStorage.setItem(k, t) }
+  try { go() } catch {
+    try { sweep(t); go() } catch {
+      try { const old = localStorage.getItem(k); localStorage.removeItem(k); try { go() } catch { sweep(old ?? ''); if (old !== null) localStorage.setItem(k, old); return false } } catch { return false }
+    }
+  }
+  try { sweep() } catch { /* blocked */ }
+  return true
+}
+/** Saves from before 1.6 held every mesh in full, again and again; they are rewritten once. */
+function tidy() { for (const k of [CARS, KEY, GARAGE]) { const t = read(k); if (t && /"(skin|cabin)":\{"(ref|panels)"/.test(t)) try { write(k, JSON.parse(t)) } catch { /* damaged: left as it is */ } } }
+let listed = '', list: CarShape[] = []
 export const store = {
-  load(): Build { try { const t = read(KEY); return t ? parse(t) : fresh() } catch { return fresh() } },
-  save(b: Build) { try { localStorage.setItem(KEY, JSON.stringify(b)) } catch { /* storage full or blocked */ } },
-  cars(): CarShape[] { try { return JSON.parse(read(CARS) ?? '[]').map(parseShape) } catch { return [] } },
-  setCars(c: CarShape[]) { try { localStorage.setItem(CARS, JSON.stringify(c)); return true } catch { return false } },
-  garage(): { when: number; build: Build }[] { try { return JSON.parse(read(GARAGE) ?? '[]') } catch { return [] } },
-  setGarage(g: { when: number; build: Build }[]) { try { localStorage.setItem(GARAGE, JSON.stringify(g)); return true } catch { return false } },
+  load(): Build { tidy(); try { const t = read(KEY); return t ? parse(whole(t)) : fresh() } catch { return fresh() } },
+  save(b: Build) { write(KEY, b) },
+  cars(): CarShape[] { try { const t = read(CARS) ?? '[]'; if (t !== listed) { list = whole(t).map(parseShape); listed = t } return [...list] } catch { return [] } },
+  setCars(c: CarShape[]) { return write(CARS, c) },
+  garage(): { when: number; build: Build }[] { try { return whole(read(GARAGE) ?? '[]') } catch { return [] } },
+  setGarage(g: { when: number; build: Build }[]) { return write(GARAGE, g) },
 }

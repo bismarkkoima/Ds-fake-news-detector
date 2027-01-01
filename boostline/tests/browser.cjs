@@ -132,6 +132,11 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     assert.equal((await g()).chassis.style, 'turbine'); assert.equal(await has('extra-carpet'), true)
     await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/BMW-X6-xDrive35d-2026.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('BMW X6')); await settle(); await p.shot('x6')
     assert.equal((await g()).chassis.style, 'double'); assert.equal(await has('extra-carpet'), true)
+    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/Lamborghini-Urus-2021.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('Lamborghini')); await settle(); await p.shot('urus')
+    assert.equal(await has('extra-carpet'), true); assert.equal(await p.evaluate(() => boostline.view.parts.filter((q) => q.id === 'steering-wheel').length), 1)
+    // every loaded car is still there after a restart, and so is the one on the stand
+    await p.reload(); await p.waitForFunction(() => boostline?.view.parts.length > 100); await p.ready(); assert.match((await g()).car.name, /^Lamborghini/); assert.equal(await has('extra-carpet'), true)
+    const kept = await p.evaluate(() => ({ names: JSON.parse(localStorage.getItem('boostline.cars')).map((c) => c.name), size: Object.entries(localStorage).reduce((n, [k, v]) => n + k.length + v.length, 0) })); for (const n of ['Lexus', 'Range', 'VW', 'BMW', 'Lamborghini']) assert.ok(kept.names.some((q) => q.startsWith(n)), n + ' is kept'); assert.ok(kept.size < 4e6, `room is left: ${kept.size}`)
     // switching cars, and a file that is not a car
     await p.button('Choose another car').click(); await p.button('Hot hatch').click(); await settle(); assert.equal((await g()).car.name, 'Hot hatch'); await p.shot('hatch')
     await p.button('Four-door sedan').click(); await settle(); await p.shot('sedan')
@@ -151,6 +156,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     if (!touch) { await p.mouse.move(cx, cy); await p.mouse.wheel(0, -400); await still(); const z = await g(); assert.ok(z.fov < turned.fov * 0.75 && z.far < 0.05, 'the wheel zooms in without leaving the seat') }
     await p.button('Passenger').click(); await still(); const b2 = await g(); assert.ok(b2.eye[2] < -0.2 && Math.abs(b2.fov - a.fov) < 0.5, 'the other seat, with a fresh view')
     await p.button('Rear').click(); await still(); assert.ok((await g()).eye[0] < -1, 'the back seat'); await p.shot('rear')
+    await load('Lamborghini-Urus-2021.json', 'Lamborghini'); await p.button('Sit inside').click(); await still(); const u = await g(); assert.ok(u.seated && u.eye[2] > 0.2 && u.eye[1] > 1.15 && u.eye[1] < 1.45); await p.shot('urus')
     // another car, and the steering wheel on its other side
     await load('Lexus-LX-2025.json', 'Lexus')
     assert.equal((await g()).seated, false, 'a new car is shown from outside'); await p.button('Sit inside').click(); await still(); assert.ok((await g()).eye[2] > 0.2); await p.shot('lexus')

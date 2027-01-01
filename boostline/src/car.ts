@@ -28,11 +28,12 @@ export function buildCar(s: CarSpec) {
   const engine: EngineBuild = buildEngine(kit, s.engine, s.detail)
   const rhd = s.chassis.drive === 'file' ? shape.rhd : s.chassis.drive === 'right'
   // a car file can bring its own dash, screens and steering wheel
-  const own = new Set(shape.skin?.panels.map((t) => t.p).filter((p) => CABIN.includes(p) && !(p === 'seat' && s.chassis.harness) && !(p === 'seat-rear' && !s.chassis.rearSeats)))
+  const inside = shape.skin ?? shape.cabin
+  const own = new Set(inside?.panels.map((t) => t.p).filter((p) => CABIN.includes(p) && !(p === 'seat' && s.chassis.harness) && !(p === 'seat-rear' && !s.chassis.rearSeats)))
   const chassis = buildChassis(kit, { ...s.chassis, tyre: shape.tyre + s.chassis.bigger / 1000, seats: s.chassis.rearSeats ? shape.seats : 2, screens: shape.screens, rhd, ownCabin: own.has('pedals') }, { rear: engine.rear, exhaustOut: engine.exhaustOut, engineW: 0.4 }, s.detail)
   kit.parts = kit.parts.filter((p) => !own.has(p.id.replace(/^seat-[rl]$/, 'seat')))
   // the steering column stays with a wheel that came with the car, also after the body has been stretched
-  const was = shape.skin && own.has('steering-wheel') ? shape.skin.from : null, moved = was && morphOf(was, shape), column = was && moved ? { warp: fitter({ ...shape, ...was }).warp, by: shiftOf(moved, 'steering-wheel') } : null
+  const was = inside && own.has('steering-wheel') ? inside.from : null, moved = was && morphOf(was, shape), column = was && moved ? { warp: fitter({ ...shape, ...was }).warp, by: shiftOf(moved, 'steering-wheel') } : null
   const up = s.chassis.bigger / 1000, low = up - s.chassis.ride / 1000, body = low + fit.lift, camber = (s.chassis.camber * PI) / 180
   // wheels and arms keep their size and move with the axles; engine parts move as one block; the rest is stretched to fit
   const corner = /^(wheel|disc|caliper|hub|arm-low|arm-up|coilover)-(f|r)(r|l)$/, block = new Set(engine.parts.filter((p) => p.inner.position.lengthSq() > 0))
@@ -56,6 +57,7 @@ export function buildCar(s: CarSpec) {
     else {
       if (column && p.id === 'column') for (const m of p.meshes) { column.warp(m.geometry, 'cabin'); m.geometry.translate(...column.by) }
       else for (const m of p.meshes) fit.warp(m.geometry, p.id === 'cage' ? 'cage' : p.sys === 'exhaust' ? 'pipe' : p.sys === 'interior' || p.id === 'steering-wheel' || p.id === 'column' ? 'cabin' : 'floor')
+      if (p.id === 'muffler' && inside?.panels.some((t) => t.p === 'Diffuser fins')) p.home.x += 0.26 // an open diffuser with fins: the muffler sits further forward, out of sight
       p.home.y = low - (p.id === 'ecu' && own.has('pedals') ? 0.2 : p.id === 'shifter' && own.has('console') ? 0.17 : 0) // a car with its own cabin hides the computer below the carpet and the gear linkage below its console
     }
   }
