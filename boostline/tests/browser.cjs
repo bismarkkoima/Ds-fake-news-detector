@@ -1,5 +1,5 @@
-// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|cars|all] [screenshot folder]
-// The five sections do not depend on each other and can run at the same time.
+// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|cars|inside|all] [screenshot folder]
+// The six sections do not depend on each other and can run at the same time.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
@@ -138,6 +138,28 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     fs.writeFileSync(f, '{"hello":1}'); await p.locator('.file').first().setInputFiles(f); await p.locator('.toast', { hasText: 'not a Boostline' }).waitFor()
     await p.context().close()
   }
+  if (want('inside')) await Promise.all([['inside-pc', 1000, 600, false], ['inside-phone', 390, 844, true]].map(async ([name, w, h, touch]) => {
+    const p = await open(name, w, h, touch), g = () => p.evaluate(() => { const v = boostline.view, c = v.camera.position, t = v.controls.target, d = t.clone().sub(c).normalize(); return { seated: !!v.seated, eye: [c.x, c.y, c.z], to: [d.x, d.y, d.z], fov: v.camera.fov, far: c.distanceTo(t) } })
+    const still = () => p.waitForFunction(() => { const v = boostline.view; if (v.fly) v.land(); const k = v.camera.position.toArray().join() + v.camera.fov.toFixed(2), same = window.was === k; window.was = k; return same && !v.fly && !v.dirty }, null, { polling: 250 })
+    const load = async (f, n) => { await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../cars/' + f)); await p.waitForFunction((n) => document.querySelector('h1').textContent.startsWith(n), n); await p.ready(); await still() }
+    const box = await p.locator('.stage').boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height * 0.7
+    const drag = async (dx, dy) => { await p.mouse.move(cx, cy); await p.mouse.down(); await p.mouse.move(cx + dx, cy + dy, { steps: 6 }); await p.mouse.up(); await still() }
+    await load('BMW-X6-xDrive35d-2026.json', 'BMW X6'); const out0 = await g()
+    await p.button('Sit inside').click(); await still(); const a = await g(); await p.fits('inside'); await p.shot('driver')
+    assert.ok(a.seated && a.eye[2] > 0.2 && a.eye[1] > 1.2 && a.eye[1] < 1.5 && Math.abs(a.eye[0]) < 0.6 && a.to[0] > 0.9, `in the driver's seat, on the right, looking ahead: ${JSON.stringify(a)}`)
+    await drag(90, 0); const turned = await g(); assert.ok(turned.to[2] < a.to[2] - 0.15, 'dragging to the right looks to the left'); assert.ok(Math.hypot(...turned.eye.map((v, i) => v - a.eye[i])) < 0.03, 'and the eyes stay in the seat')
+    if (!touch) { await p.mouse.move(cx, cy); await p.mouse.wheel(0, -400); await still(); const z = await g(); assert.ok(z.fov < turned.fov * 0.75 && z.far < 0.05, 'the wheel zooms in without leaving the seat') }
+    await p.button('Passenger').click(); await still(); const b2 = await g(); assert.ok(b2.eye[2] < -0.2 && Math.abs(b2.fov - a.fov) < 0.5, 'the other seat, with a fresh view')
+    await p.button('Rear').click(); await still(); assert.ok((await g()).eye[0] < -1, 'the back seat'); await p.shot('rear')
+    // another car, and the steering wheel on its other side
+    await load('Lexus-LX-2025.json', 'Lexus')
+    assert.equal((await g()).seated, false, 'a new car is shown from outside'); await p.button('Sit inside').click(); await still(); assert.ok((await g()).eye[2] > 0.2); await p.shot('lexus')
+    await p.key('Tune'); await p.button('Cabin').click(); await p.locator('.row', { hasText: 'Steering wheel' }).getByRole('button', { name: 'Left' }).click(); await p.ready(); await still(); assert.ok((await g()).eye[2] < -0.2, 'the driver moves with the steering wheel')
+    await p.key('Dyno'); await p.key('Car'); await still(); assert.ok((await g()).seated, 'still in the seat after a look at the dyno')
+    await p.key('Engine'); await still(); assert.equal((await g()).seated, false, 'the engine is looked at from outside'); await p.key('Car'); await still()
+    await p.button('Sit inside').click(); await still(); await p.button('Outside').click(); await still(); const o = await g(); assert.ok(!o.seated && o.far > 2 && Math.abs(o.fov - out0.fov) < 0.1, 'and back out')
+    await p.context().close()
+  }))
   assert.deepEqual(errors, [])
   console.log(part + ': browser checks passed'); await b.close()
 })().catch((e) => { console.error(e); process.exit(1) })

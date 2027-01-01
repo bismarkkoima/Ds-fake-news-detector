@@ -1,4 +1,4 @@
-import { G, P3, PI, around, at, box, clamp, cyl, gear, lerp, merge, mirrorZ, outline, pair, plate, poly, range, smooth, spring, taper, tube, turned } from './geo'
+import { G, P3, PI, around, at, box, clamp, cyl, gear, lerp, merge, mirrorZ, outline, pair, panel, plate, poly, range, smooth, spring, taper, tube, turned } from './geo'
 import * as THREE from 'three'
 import { CAR } from './body'
 import { Kit, Mat, Part } from './kit'
@@ -291,6 +291,12 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
     const w = 1.12, b = (h: number) => at(box(0.1, 0.5, w, 0.045), -1.2, 0.68, 0, 0, 0, 0.28 + h)
     kit.add('seat-rear', 'Rear bench', 'interior', 'Seats the passengers in the back. Leave it out to save weight.', [-0.1, 0.8, 0], [[at(box(0.46, 0.13, w, 0.05), -0.95, 0.38, 0, 0, 0, 0.12), b(0)], 'leather'], [(s.seats === 5 ? [-0.37, 0, 0.37] : [-0.33, 0.33]).map((z) => at(box(0.08, 0.17, 0.24, 0.036), -1.29, 0.99, z, 0, 0, 0.28)), 'leather'], [pair(at(box(0.006, 0.44, 0.012, 0.002), -1.142, 0.69, 0.185, 0, 0, 0.28)), 'black'])
   }
+  if (!s.ownCabin) { // hides the pipes, the gearbox and the bare metal from someone sitting in the car
+    const top = (x: number) => 0.275 + 0.33 * smooth(0.6, 0.72, x) + 0.16 * smooth(-0.78, -1.02, x), hump = (x: number) => lerp(0.14, 0.27, smooth(0.02, 0.5, x)), wide = (x: number) => 0.065 * smooth(0.02, 0.5, x)
+    const mat: (x: number, z: number) => P3 = (x, z) => [x, Math.max(top(x), 0.27 + hump(x) * (1 - smooth(0.1 + wide(x), 0.18 + wide(x), Math.abs(z)))), z]
+    const zs = [-0.79, -0.6, -0.4, ...range(-0.26, 0.26, 26), 0.4, 0.6, 0.79], kick: (z: number, y: number) => P3 = (z, y) => [lerp(0.66, 0.565, smooth(0.66, 0.8, z)), y, z]
+    kit.add('carpet', 'Carpet', 'interior', 'Covers the floor and the tunnel and keeps the noise out.', [0, -0.25, 0], [[panel(mat, [-1.02, -0.94, -0.86, -0.78, -0.4, 0, 0.2, 0.34, 0.48, 0.58, 0.62, 0.66, 0.7, 0.73], zs), pair(panel(kick, range(0.5, 0.82, 10), [0.26, 0.5, 0.7, 0.88]))], 'cloth'])
+  }
   const dashSec = plate(outlineShape([[0.75, 0.5], [0.76, 0.86], [0.6, 0.87], [0.45, 0.82], [0.42, 0.74], [0.5, 0.66], [0.55, 0.5]]), 1.3, 0.01, 8)
   kit.add('dash', 'Dashboard', 'interior', 'Holds the gauges, vents, screen and airbags.', [0.1, 0.65, 0], [dashSec, 'cloth'], [at(box(0.02, 0.09, 1.24, 0.009), 0.44, 0.71, 0, 0, 0, -0.3), 'leather'],
     [[at(box(0.012, 0.1, 0.18, 0.005), 0.425, 0.735, 0), ...[0.45, 0.6, -0.6].map((z) => at(cyl(0.035, 0.02, 'x', 20), 0.43, 0.77, z))], 'black'], [[at(box(0.014, 0.075, 0.13, 0.004), 0.42, 0.738, 0)], 'spark'])
@@ -300,7 +306,10 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
   const pod = (y: number, z: number, r: number, x = 0.42) => merge([at(turned([[r, 0.03], [r + 0.004, -0.02], [r, -0.022], [r - 0.003, -0.01]], 'x', 28), x, y, z)])
   const dial = (y: number, z: number, r: number, x = 0.425) => at(cyl(r - 0.002, 0.004, 'x', 28), x, y, z)
   const G: [number, number, number, number?][] = [[0.845, -0.43, 0.048], [0.845, -0.31, 0.048], [0.92, -0.12, 0.03, 0.55], [0.92, -0.04, 0.03, 0.55], [0.92, 0.04, 0.03, 0.55]]
-  kit.add('gauges', 'Gauges', 'interior', 'Speed, revs, boost, oil pressure and coolant temperature.', [-0.15, 0.85, 0], [G.map((g) => pod(...g)), 'trim'], [G.map((g) => dial(g[0], g[1], g[2], (g[3] ?? 0.42) + 0.005)), 'white'])
+  kit.add('gauges', 'Gauges', 'interior', 'Speed, revs, boost, oil pressure and coolant temperature.', [-0.15, 0.85, 0], [G.map((g) => pod(...g)), 'trim'], [G.map((g) => dial(g[0], g[1], g[2], (g[3] ?? 0.42) + 0.005)), 'white'],
+    // marks from seven o'clock round to five o'clock, and a needle at rest
+    [G.flatMap(([y, z, r, x = 0.42]) => range(0, 1, r > 0.03 ? 24 : 12).map((t, i) => { const a = ((t * 270 - 135) * PI) / 180, long = r * (i % 3 ? 0.1 : 0.2); return at(at(box(0.0012, long, r * (i % 3 ? 0.022 : 0.045), 0.0003), 0, r * 0.84 - long / 2, 0), 0, 0, 0, a).translate(x + 0.0035, y, z) })), 'black'],
+    [G.flatMap(([y, z, r, x = 0.42]) => [at(at(box(0.0014, r * 0.78, r * 0.05, 0.0003), 0, r * 0.3, 0), 0, 0, 0, ((s.rhd ? 128 : -128) * PI) / 180).translate(x + 0.0025, y, z), at(cyl(r * 0.11, 0.003, 'x', 16), x + 0.002, y, z)]), 'red'])
   kit.add('console', 'Centre console', 'interior', 'Covers the gearbox tunnel.', [0, 0.45, 0], [[at(box(0.95, 0.12, 0.17, 0.03), 0.05, 0.4, 0), at(box(0.012, 0.09, 0.02, 0.004), -0.05, 0.5, -0.06, 0, 0, 0.9)], 'cloth'])
   kit.add('pedals', 'Pedals', 'interior', 'Clutch, brake and throttle.', [0.1, 0.3, -0.35], [[-0.46, -0.37, -0.28].map((z, i) => merge([at(box(0.012, i === 2 ? 0.13 : 0.06, 0.055, 0.004), 0.6, 0.33, z, 0, 0, -0.5), at(box(0.01, 0.2, 0.012, 0.003), 0.66, 0.42, z, 0, 0, -0.35)])), 'alu'])
   if (s.cage) {

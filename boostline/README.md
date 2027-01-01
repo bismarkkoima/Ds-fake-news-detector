@@ -3,13 +3,14 @@
 A 3D car and engine builder that looks like an old in-dash tuning screen. One offline app for Android and Windows.
 
 - **Car**: three built-in cars, plus any car file you load. About 180 to 220 named parts in 14 systems. Tap a part to see what it does, then move, turn, scale, reshape, colour, hide or copy it. Paint, mesh, wire and x-ray views, and a slider that pulls the car apart.
+- **Sit inside**: look around the cabin from the driver's, passenger's or back seat. Drag to look, pinch or scroll to zoom, tap a part to change it.
 - **Engine**: 10 layouts from inline 3 to V12 and flat 6. Set bore and stroke and the engine rebuilds. Pistons, rods, cams and valves move in the real firing order.
 - **Tune**: turbos, blower, nitrous, cams, internals, fuel, wheels, stance, body kits, off-road gear, cabin, paint finishes and colours.
 - **Map**: fuel and spark tables as a 3D block chart you can edit, with the knock limit drawn beside them.
 - **Dyno**: power and torque curves, 0 to 100, quarter mile, and warnings when a setup would break the engine.
 - **Files**: save builds, add your own shapes, open `.glb`, `.obj` and `.stl` models, export `.glb`, `.obj` and `.stl`.
 
-Keys on PC: 1 to 6 change screen, S starts the engine, hold R to rev, Ctrl+Z undoes, F11 is full screen.
+Keys on PC: 1 to 6 change screen, I sits inside the car, S starts the engine, hold R to rev, Ctrl+Z undoes, F11 is full screen.
 
 The power figures are estimates for comparing builds, not tuning advice for a real car.
 
@@ -46,7 +47,7 @@ diesel, so it runs on petrol there. The rear bench, the boot, the door trims' lo
     npm install
     npm run build        # dist/index.html, the whole app in one file
     npm test             # engine, tuning and geometry checks
-    node tests/browser.cjs all        # end-to-end checks (needs Playwright); or one of layout, parts, tuning, files, cars
+    node tests/browser.cjs all        # end-to-end checks (needs Playwright); or one of layout, parts, tuning, files, cars, inside
 
 **Android** (10 or later, no internet permission):
 

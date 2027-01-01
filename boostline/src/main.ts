@@ -11,7 +11,7 @@ import { Sound } from './sound'
 import { BUILTIN, COUPE, CarShape, parseShape, roofTop } from './shape'
 import { Build, Shape, buildFor, carFile, fresh, mapsOf, parse, store } from './state'
 import { Trace } from './trace'
-import { Bend, Shade, View } from './view'
+import { Bend, Seat, Shade, View } from './view'
 
 type Attrs = Record<string, any>
 function h(tag: string, attrs: Attrs = {}, ...kids: any[]): any {
@@ -42,7 +42,7 @@ const sound = new Sound()
 function safe(k: string) { try { return localStorage.getItem(k) } catch { return null } }
 
 // ---- fixed frame
-const canvas = h('canvas', { 'aria-label': '3D view. Drag to turn, pinch to zoom, tap a part to select it.', role: 'img' }) as HTMLCanvasElement
+const canvas = h('canvas', { 'aria-label': '3D view. Drag to turn or look around, pinch to zoom, tap a part to select it.', role: 'img' }) as HTMLCanvasElement
 const plot = h('canvas', { class: 'plot', hidden: true, role: 'img', 'aria-label': 'Power and torque curves' }) as HTMLCanvasElement
 const tools = h('div', { class: 'tools' }), panel = h('div', { class: 'panel' }), read = h('div', { class: 'read' }), title = h('h1')
 const callout = h('div', { class: 'callout', hidden: true }), busy = h('div', { class: 'busy', hidden: true }, 'Building 3D model')
@@ -147,6 +147,7 @@ function rebuild() {
       view.refresh(true)
     } catch (e) { console.error(e); toast('This combination could not be built. Undo the last change.') }
     busy.hidden = true
+    if (seat) sit(seat, true, false) // the seat may have moved, or belong to another car now
     scopeView(); draw()
   }, 0))
 }
@@ -170,12 +171,28 @@ function go(m: Mode, first = false) {
   view.controls.enabled = m !== 'map' && !is2d; maps.controls.enabled = m === 'map'
   scopeView()
   if (m === 'map') { maps.frameUp(stage.clientWidth / Math.max(1, stage.clientHeight)); showMap() }
-  else if (m === 'engine') { if (was !== 'engine') home() }
+  else if (m === 'engine') { if (was !== 'engine') { seat = null; home() } }
   else if (!is2d && (was === 'engine' || was === 'map' || was === 'dyno' || first)) home(first)
   panel.scrollTop = 0
   draw()
 }
+/** Flies up to a part, leaving the car first when the view is from a seat. */
+function zoomTo(p: Part) { const was = seat; seat = null; view.focus(p); if (was) draw() }
+const SEATS: [Seat, string][] = [['driver', 'Driver'], ['passenger', 'Passenger'], ['rear', 'Rear']]
+let seat: Seat | null = null
+/** Looks out from one of the seats, or back at the car from outside. Without `reset` the eyes keep looking the same way. */
+function sit(s: Seat | null, now = false, reset = true) {
+  const all = imported ? {} : view.seats()
+  seat = s ? (all[s] ? s : all.driver ? 'driver' : null) : null
+  if (!seat) { if (view.seated) { view.stand(); home(now) } return }
+  if (reset) view.explode = 0
+  const { eye, gaze } = all[seat]
+  view.sit(eye, reset ? gaze : null, now)
+  if (reset) scopeView()
+}
 function home(now = false) {
+  if (seat && mode !== 'engine' && !imported) return sit(seat, now)
+  seat = null; view.stand()
   if (mode === 'engine' && !imported) { const [x, y] = car?.at ?? [0, 0]; view.look([3.0 + x, 1.25 + y, 1.55], [1.42 + x, 0.49 + y, 0], now) }
   else {
     const s = shapeNow(), tall = roofTop(s), k = imported ? 1 : Math.max((s.front + s.rear) / 4.49, (tall / 1.25) * 0.86)
@@ -217,9 +234,11 @@ function draw() {
     h('span', {}, h('strong', {}, Math.round(peak?.power ?? 0)), 'hp'), h('span', {}, h('strong', {}, Math.round(tq)), 'Nm'),
     h('button', { class: 'lamp ' + (bad?.level ?? ''), onclick: () => go('dyno') }, bad ? bad.title : 'Engine safe'))
   const is3d = tracing ? false : mode === 'car' || mode === 'engine' || mode === 'tune' || mode === 'files'
+  tools.classList.toggle('inside', !!seat)
   tools.replaceChildren(...(is3d ? [
     seg([['paint', 'Paint'], ['mesh', 'Mesh'], ['wire', 'Wire'], ['xray', 'X-ray']], view.shade, (v) => { view.shade = v as Shade; view.refresh(); draw() }),
-    seg([['home', 'Reset view']], '', () => { home() })] : mode === 'map' ? [seg([['fuel', 'Fuel'], ['ign', 'Spark']], table, (v) => { table = v as any; showMap(); draw() })] : []))
+    seat ? seg([...SEATS.filter(([id]) => view.seats()[id]), ['out', 'Outside']], seat, (v) => { sit(v === 'out' ? null : (v as Seat)); draw() })
+      : seg([['home', 'Reset view'], ...(mode !== 'engine' && !imported && view.seats().driver ? [['in', 'Sit inside'] as [string, string]] : [])], '', (v) => { if (v === 'in') { sit('driver'); draw() } else home() })] : mode === 'map' ? [seg([['fuel', 'Fuel'], ['ign', 'Spark']], table, (v) => { table = v as any; showMap(); draw() })] : []))
   sid = 0
   const P = { car: carPanel, engine: enginePanel, tune: tunePanel, map: mapPanel, dyno: dynoPanel, files: filesPanel }[mode]
   panel.replaceChildren(...P().flat(9).filter(Boolean))
@@ -268,7 +287,7 @@ function partCard(p: Part) {
   return [
     h('h2', {}, p.name), h('p', {}, p.info),
     h('div', { class: 'btns' },
-      btn('Zoom to part', () => view.focus(p)), btn(solo === p.id ? 'Show everything' : 'Show only this', () => { solo = solo === p.id ? null : p.id; scopeView(); if (solo) view.focus(p); draw() }),
+      btn('Zoom to part', () => zoomTo(p)), btn(solo === p.id ? 'Show everything' : 'Show only this', () => { solo = solo === p.id ? null : p.id; scopeView(); if (solo) zoomTo(p); draw() }),
       btn('Hide', () => { view.selected = null; view.spot = null; set((x) => (x.hidden = true)) }), btn('Duplicate', () => {
         const id = 'copy-' + Date.now().toString(36)
         change(() => {
@@ -299,14 +318,14 @@ function systemList(parts: Part[]) {
       h('button', { class: 'eye', 'aria-pressed': String(on), 'aria-label': `${SYSTEMS[s][0]} visible`, 'data-key': 'eye-' + s, onclick: () => { on ? view.off.add(s) : view.off.delete(s); view.refresh(); draw() } }, on ? 'Shown' : 'Hidden')),
       show && h('ul', { class: 'kids' }, mine.map((p) => h('button', { class: build.edits[p.id]?.hidden ? 'hid' : '', onclick: () => {
         if (build.edits[p.id]?.hidden) change(() => delete build.edits[p.id].hidden, 'edit')
-        view.off.delete(s); select(p, !['body', 'glass', 'wheels', 'custom'].includes(s)); view.focus(p)
+        view.off.delete(s); select(p, !['body', 'glass', 'wheels', 'custom'].includes(s)); zoomTo(p)
       } }, p.name)).map((b) => h('li', {}, b))))
   }))
 }
 // ---- choosing and shaping a car
 let tracing = false
 function pickCar(s: CarShape | null) {
-  imported = null; view.selected = null
+  imported = null; view.selected = null; seat = null
   change(() => { build = s ? buildFor(s) : fresh() }, 'shape'); go('car'); home()
   toast(`${s?.name ?? COUPE.name} is on the stand. Undo brings back the last car.`)
 }
@@ -677,12 +696,13 @@ addEventListener('keydown', (e) => {
   if (/^[1-6]$/.test(e.key)) go(MODES[+e.key - 1][0])
   if (e.key === 's' && !e.repeat) toggleEngine()
   if (e.key === 'r' && !e.repeat && engineOn) press(1)
-  if (e.key === 'Escape') { if (tracing) { endTrace(); draw() } else if (view.selected) select(null) }
+  if (e.key === 'Escape') { if (tracing) { endTrace(); draw() } else if (view.selected) select(null); else if (seat) { sit(null); draw() } }
+  if (e.key === 'i' && !tracing && (mode === 'car' || mode === 'tune' || mode === 'files')) { sit(seat ? null : 'driver'); draw() }
 })
 addEventListener('keyup', (e) => e.key === 'r' && press(0))
 document.addEventListener('visibilitychange', () => { if (document.hidden && engineOn) toggleEngine(), sound.set(0, 0, 0) })
 /** Android back button: step out one level, and tell the app when there is nothing left to close. */
-;(window as any).boostBack = () => { if (tracing) { endTrace(); draw(); return true } if (view.selected) { select(null); return true } if (mode !== 'car') { go('car'); return true } return false }
+;(window as any).boostBack = () => { if (tracing) { endTrace(); draw(); return true } if (view.selected) { select(null); return true } if (seat) { sit(null); draw(); return true } if (mode !== 'car') { go('car'); return true } return false }
 
 // a tap selects, a drag turns
 let down: [number, number, number] | null = null
@@ -706,7 +726,7 @@ function loop(now: number) {
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now
   // a phone that cannot keep up loses the floor reflection first
   if (view.rich && richPref === null && busy.hidden && !canvas.hidden) { slow = view.dirty && raw > 0.055 && raw < 1 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 25) { view.rich = false; view.refresh(); if (mode === 'car') draw() } }
-  if (wantSelect && busy.hidden) { const p = view.parts.find((x) => x.id === wantSelect); wantSelect = null; if (p) { select(p); view.focus(p) } }
+  if (wantSelect && busy.hidden) { const p = view.parts.find((x) => x.id === wantSelect); wantSelect = null; if (p) { select(p); zoomTo(p) } }
   const t = build.tune
   if (sweep) {
     sweep.rpm = Math.min(t.redline, sweep.rpm + (dt * (t.redline - 1500)) / 5)

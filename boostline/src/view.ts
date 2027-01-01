@@ -31,6 +31,7 @@ export interface Edit { p?: number[]; r?: number[]; s?: number; color?: string; 
 /** One push or pull on a part's surface: centre, outward direction, reach, and metres moved outward, forward, up and right. */
 export interface Bend { c: number[]; n: number[]; r: number; v: number[] }
 
+export type Seat = 'driver' | 'passenger' | 'rear'
 export class View {
   renderer: THREE.WebGLRenderer
   scene = new THREE.Scene()
@@ -66,7 +67,7 @@ export class View {
     this.renderer.shadowMap.autoUpdate = false // redrawn only when something moves
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.12
-    this.scene.background = new THREE.Color(0x000000)
+    this.scene.background = this.black
     this.scene.environment = this.studio()
     const key = new THREE.DirectionalLight(0xfff4e6, 2.1)
     key.position.set(2.2, 6, 3.4)
@@ -114,7 +115,13 @@ export class View {
     this.controls.maxDistance = 14
     this.controls.zoomSpeed = 1.3
     this.controls.addEventListener('change', () => (this.dirty = true))
-    this.controls.addEventListener('start', () => (this.fly = null))
+    this.controls.addEventListener('start', () => { if (this.seated && this.fly) this.land(); this.fly = null })
+    // from a seat, the wheel and two fingers change the lens instead of the distance
+    const touch = new Map<number, [number, number]>(), gap = () => { const [a, b] = [...touch.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
+    canvas.addEventListener('wheel', (e) => { if (this.seated) { e.preventDefault(); this.zoomSeat(Math.exp(e.deltaY * 0.0012)) } }, { passive: false })
+    canvas.addEventListener('pointerdown', (e) => touch.set(e.pointerId, [e.clientX, e.clientY]))
+    canvas.addEventListener('pointermove', (e) => { if (!touch.has(e.pointerId)) return; const was = touch.size === 2 ? gap() : 0; touch.set(e.pointerId, [e.clientX, e.clientY]); if (was && this.seated) this.zoomSeat(was / Math.max(1, gap())) })
+    for (const k of ['pointerup', 'pointercancel']) canvas.addEventListener(k, (e: PointerEvent) => touch.delete(e.pointerId))
     this.look([3.95, 1.45, 3.15], [0.1, 0.52, 0], true)
   }
 
@@ -151,7 +158,9 @@ export class View {
     const outer = part.sys === 'body' || part.sys === 'glass'
     const veil = !!this.spot && this.spot !== part
     const ghost = veil || (this.shade === 'xray' ? outer || part.shell : this.cutaway && part.shell)
-    const id = [key, this.shade, ghost, veil, sel, e?.color ?? '', ghost || this.shade === 'wire' ? part.sys : ''].join()
+    // painted panels have dark trim on the side that faces the cabin
+    const lined = part.sys === 'body' && /^(paint2?|carbon)$/.test(key) ? (/^roof/.test(part.id) ? 1 : /^(door|quarter)/.test(part.id) ? 2 : /^(tail$|tailgate)/.test(part.id) ? 3 : 0) : 0
+    const id = [key, this.shade, ghost, veil, sel, e?.color ?? '', ghost || this.shade === 'wire' ? part.sys : '', lined].join()
     let m = this.cache.get(id) as THREE.MeshPhysicalMaterial
     if (m) return m
     const d = DEF[key], c = this.colors
@@ -179,16 +188,18 @@ export class View {
     }
     if (sel) { line = 0xffe600; amt = Math.max(amt, 0.85); if (this.shade !== 'mesh' && !ghost) { m.emissive = new THREE.Color(0xffd000); m.emissiveIntensity = 0.12 } if (this.shade === 'mesh') { fill = 0xffe600; line = 0x000000 } if (ghost) alpha = 0.16 }
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uLine: { value: new THREE.Color(line) }, uAmt: { value: amt }, uFill: { value: new THREE.Color(fill) }, uFillAmt: { value: fillAmt }, uAlpha: { value: alpha }, uGhost: { value: ghost ? 1 : 0 }, uKind: { value: kind } })
+      Object.assign(s.uniforms, { uLine: { value: new THREE.Color(line) }, uAmt: { value: amt }, uFill: { value: new THREE.Color(fill) }, uFillAmt: { value: fillAmt }, uAlpha: { value: alpha }, uGhost: { value: ghost ? 1 : 0 }, uKind: { value: kind }, uLined: { value: lined } })
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nint k3=gl_VertexID%3; vBary=vec3(float(k3==0),float(k3==1),float(k3==2)); vObj=position; vONrm=normal; vWld=(modelMatrix*vec4(position,1.)).xyz;')
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm; uniform vec3 uLine,uFill; uniform float uAmt,uFillAmt,uAlpha,uGhost,uKind;\nfloat hash3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm; uniform vec3 uLine,uFill; uniform float uAmt,uFillAmt,uAlpha,uGhost,uKind,uLined;\nfloat hash3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }')
         .replace('#include <color_fragment>', `#include <color_fragment>
 if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
           else if(uKind>.5&&uKind<1.5){ vec3 n=abs(vONrm); vec2 q=(n.y>.6?vObj.xz:n.x>.6?vObj.zy:vObj.xy)/.0055; vec2 c=floor(q); float t=mod(c.x+c.y,4.); float a=t<2.?1.:0.; vec2 f=fract(q); float r=a>.5?f.y:f.x; float w=(a>.5?.085:.02)*(.55+.9*sin(r*3.1416)); float far=smoothstep(.35,1.1,max(fwidth(q.x),fwidth(q.y))); diffuseColor.rgb=vec3(mix(w,.05,far)); }
           else if(uKind>1.5&&uKind<2.5){ vec3 g=vObj*700.; float far=smoothstep(.5,2.,length(fwidth(g))); diffuseColor.rgb*=mix(.78+.5*hash3(floor(g)),1.,far); }
           else if(uKind>2.5&&uKind<3.5){ float k=1.-abs(dot(normalize(vNormal),normalize(vViewPosition))); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.brg*.55+diffuseColor.rgb*.45,smoothstep(.25,.95,k)); }
           else if(uKind>3.5){ float r=length(vObj.xy); if(r>.27&&abs(vObj.z)<.1){ float a=atan(vObj.y,vObj.x)*36./3.14159; float b=fract(a+abs(vObj.z)*9.); float far=smoothstep(.3,1.,fwidth(a)); diffuseColor.rgb*=mix(b<.13?.25:1.,.9,far); } }`)
-        .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif(uFillAmt>.5&&uFillAmt<1.5){ metalnessFactor=0.; roughnessFactor=.75; }')
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
+          if(uFillAmt>.5&&uFillAmt<1.5){ metalnessFactor=0.; roughnessFactor=.75; }
+          bool trim=false; if(uLined>.5&&uFillAmt<.5){ vec3 q=(gl_FrontFacing?1.:-1.)*vONrm; trim=uLined<1.5?q.y<-.25:uLined<2.5?q.z*sign(vObj.z)<-.2:q.x>.3; if(trim){ diffuseColor.rgb=vec3(.017,.018,.021); metalnessFactor=0.; roughnessFactor=.92; } }`)
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(uGhost<.5){ float ao=mix(.3,1.,smoothstep(.04,.6,vWld.y)); float dn=mix(1.,.45,clamp(-vONrm.y,0.,1.)); reflectedLight.indirectDiffuse*=ao*dn; reflectedLight.indirectSpecular*=mix(.45,1.,ao)*mix(1.,.6,clamp(-vONrm.y,0.,1.)); }')
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
           vec3 fw=max(fwidth(vBary),vec3(1e-5)); vec3 ed=smoothstep(fw*.35,fw*1.35,vBary); float ln=1.-min(min(ed.x,ed.y),ed.z);
@@ -258,6 +269,7 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     this.glow.visible = !this.isolate && this.explode < 0.02 && this.shade === 'paint' && !this.spot && !this.spot
     ;(this.glow.material as any).uniforms.uColor.value.set(this.colors.glow)
     this.mirror.visible = this.rich && this.shade === 'paint' && !this.spot
+    this.backdrop()
     this.renderer.shadowMap.needsUpdate = true
     this.dirty = true
   }
@@ -299,6 +311,80 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
   /** Fits the light on the floor to the car above it. */
   size(s: { front: number; rear: number; width: number }) { this.glow.scale.set((s.front + s.rear) / 4.49, 1, s.width / 1.77); this.glow.position.x = (s.front - s.rear) / 2 }
 
+  /** Where the eyes are when the view is from a seat. */
+  seated: THREE.Vector3 | null = null
+  private zoom = 1
+  /** Outer size of a part as built, in metres. */
+  private extent(id: string) { const p = this.parts.find((q) => q.id === id); if (!p) return null; const b = new THREE.Box3(); for (const m of p.meshes) { m.geometry.computeBoundingBox(); b.union(m.geometry.boundingBox) } return b.translate(p.home) }
+  /** Seats you can look from in this car. The steering wheel tells which one is the driver's. */
+  seats(): Partial<Record<Seat, { eye: THREE.Vector3; gaze: THREE.Vector3 }>> {
+    const wheel = this.extent('steering-wheel'), rear = this.extent('seat-rear'), right = wheel && wheel.min.z + wheel.max.z > 0, out: ReturnType<View['seats']> = {}
+    for (const [who, id] of [['driver', right ? 'seat-r' : 'seat-l'], ['passenger', right ? 'seat-l' : 'seat-r']] as const) {
+      const b = wheel && this.extent(id); if (!b) continue
+      const z = (b.min.z + b.max.z) / 2
+      out[who] = { eye: new THREE.Vector3(b.min.x + 0.25, b.max.y - 0.07, z), gaze: new THREE.Vector3(1, -0.24, -z * (who === 'driver' ? 0.45 : 0.8)) }
+    }
+    if (rear) out.rear = { eye: new THREE.Vector3(rear.min.x + 0.3, rear.max.y, 0), gaze: new THREE.Vector3(1, -0.2, 0) }
+    return out
+  }
+  /** Moves the eyes to a seat: dragging then looks around instead of circling the car. Without `gaze` the eyes keep looking the same way. */
+  sit(eye: THREE.Vector3, gaze: THREE.Vector3 | null, now = false) {
+    const c = this.controls, dir = (gaze ?? c.target.clone().sub(this.camera.position)).normalize()
+    if (gaze) this.zoom = 1
+    this.seated = eye.clone(); this.fit(); c.enableZoom = c.enablePan = false; c.minDistance = 0.005; c.minPolarAngle = 0.45; c.maxPolarAngle = 2.5
+    this.fly = { t: 0, from: [this.camera.position.clone(), c.target.clone()], to: [eye.clone().addScaledVector(dir, -0.01), eye.clone()] }
+    if (now) this.land()
+    this.backdrop(); this.dirty = true
+  }
+  /** Back out of the car. */
+  stand() {
+    if (!this.seated) return
+    const c = this.controls
+    this.seated = null; this.fly = null; this.fit(); c.enableZoom = c.enablePan = true; c.minDistance = 0.15; c.minPolarAngle = 0; c.maxPolarAngle = Math.PI; c.rotateSpeed = 1
+    this.backdrop()
+  }
+  private land() { const f = this.fly; if (f) { this.camera.position.copy(f.to[0]); this.controls.target.copy(f.to[1]); this.fly = null; this.camera.fov = this.lens; this.camera.updateProjectionMatrix(); this.controls.update() } this.dirty = true }
+  private zoomSeat(k: number) { this.zoom = Math.min(1.25, Math.max(0.3, this.zoom * k)); this.fit(); this.dirty = true }
+  private lens = 34
+  /** Picks the lens: a wide one from a seat, so the dashboard fits on tall and wide screens alike. */
+  private fit() {
+    const wide = (2 * Math.atan(Math.tan(0.74) / this.camera.aspect) * 180) / Math.PI
+    this.lens = this.seated ? Math.min(100, Math.min(84, Math.max(52, wide)) * this.zoom) : 34
+    if (this.seated) this.controls.rotateSpeed = (-this.lens / 360) * 1.25
+  }
+  private hall: THREE.Texture | null = null
+  /** The showroom outside the windows: lit walls, ceiling strips and a dark floor, painted once as an all-round picture. */
+  private showroom() {
+    if (this.hall) return this.hall
+    const W = 2048, H = 1024, c = document.createElement('canvas'), g = c.getContext('2d'), deg = (v: number) => H / 2 - (v / 180) * H // height of a line of sight, in degrees
+    c.width = W; c.height = H
+    const fade = (y0: number, y1: number, stops: [number, string][]) => { const f = g.createLinearGradient(0, y0, 0, y1); for (const [t, k] of stops) f.addColorStop(t, k); g.fillStyle = f; g.fillRect(0, y0, W, y1 - y0) }
+    fade(0, deg(24), [[0, '#0d0f12'], [1, '#171a1e']]); fade(deg(24), deg(-5), [[0, '#23272c'], [0.55, '#343940'], [1, '#22252a']]); fade(deg(-5), H, [[0, '#1b1d21'], [0.25, '#101114'], [1, '#08090a']])
+    for (let i = 0; i < 16; i++) { // wall panels, each washed by a lamp from above
+      const x = (i / 16) * W, w = W / 16, l = g.createRadialGradient(x + w / 2, deg(22), 4, x + w / 2, deg(16), w * 0.9)
+      l.addColorStop(0, 'rgba(255,240,218,.55)'); l.addColorStop(0.35, 'rgba(255,236,210,.16)'); l.addColorStop(1, 'rgba(255,236,210,0)')
+      g.save(); g.beginPath(); g.rect(x + 2, deg(24), w - 4, deg(-5) - deg(24)); g.clip(); g.fillStyle = l; g.fillRect(x, deg(24), w, deg(-5) - deg(24)); g.restore()
+      g.fillStyle = '#14161a'; g.fillRect(x - 1.5, deg(24), 3, deg(-5) - deg(24))
+    }
+    g.fillStyle = '#0e1013'; g.fillRect(0, deg(-3.6), W, deg(-5) - deg(-3.6)); g.fillStyle = 'rgba(255,255,255,.05)'; g.fillRect(0, deg(-5), W, 3)
+    // straight ceiling lights bend in an all-round picture, so they are drawn point by point
+    g.lineCap = 'round'
+    for (const z of [-5, -2.5, 0, 2.5, 5]) for (const [glow, wide, k] of [['rgba(255,250,240,.10)', 0.9, 1], ['#fff8ec', 0.16, 1]] as const) for (let x = -9; x < 9; x += 0.1) {
+      if (Math.abs(x) > 8 || (Math.abs(x) % 4) > 3.4) continue
+      const y = 3.1, r = Math.hypot(x, z), u = (Math.atan2(z, x) / (2 * Math.PI) + 0.5) * W, v = deg((Math.atan2(y, r) * 180) / Math.PI), size = (wide / Math.hypot(r, y)) * (H / Math.PI) * k
+      g.fillStyle = glow; g.beginPath(); g.ellipse(u, v, size / Math.max(0.25, r / Math.hypot(r, y)), size * 0.5, 0, 0, Math.PI * 2); g.fill()
+    }
+    this.hall = new THREE.CanvasTexture(c); this.hall.colorSpace = THREE.SRGBColorSpace; this.hall.mapping = THREE.EquirectangularReflectionMapping
+    return this.hall
+  }
+  private backdrop() {
+    const on = !!this.seated && this.shade === 'paint'
+    this.scene.background = on ? this.showroom() : this.black
+    this.scene.backgroundIntensity = on ? 2.6 : 1
+    this.renderer.toneMappingExposure = on ? 1.5 : 1.12
+  }
+  private black = new THREE.Color(0x000000)
+
   look(pos: number[], target: number[], now = false) {
     const to = [new THREE.Vector3(...(pos as [number, number, number])), new THREE.Vector3(...(target as [number, number, number]))]
     // step back on tall screens so the whole car still fits
@@ -309,6 +395,7 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     this.dirty = true
   }
   focus(part: Part) {
+    if (this.seated) { this.stand(); this.look([3.95, 1.45, 3.15], [0.05, 0.52, 0], true) }
     const b = new THREE.Box3().setFromObject(part.group), c = b.getCenter(new THREE.Vector3())
     const d = Math.max(0.7, b.getSize(new THREE.Vector3()).length() * 1.9)
     const dir = this.camera.position.clone().sub(this.controls.target).normalize()
@@ -340,6 +427,7 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
+    this.fit()
     this.camera.updateProjectionMatrix()
     this.dirty = true
   }
@@ -353,6 +441,7 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
       if (f.t >= 1) this.fly = null
       this.dirty = true
     }
+    if (Math.abs(this.camera.fov - this.lens) > 0.01) { this.camera.fov += (this.lens - this.camera.fov) * (1 - Math.exp(-dt * 7)); this.camera.updateProjectionMatrix(); this.dirty = true }
     this.controls.update(dt)
     if (!this.dirty) return
     this.dirty = false
