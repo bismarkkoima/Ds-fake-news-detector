@@ -16,8 +16,8 @@ The power figures are estimates for comparing builds, not tuning advice for a re
 
 ## Car files
 
-A car is a small `.json` file, separate from the app. Four come with the app's source: `cars/Lexus-LX-2025.json`, `cars/Range-Rover-Sport-2026.json`, `cars/VW-Arteon-R-Line-2018.json` (needs app 1.4)
-and `cars/BMW-X6-xDrive35d-2026.json` (needs app 1.5). Press **Load a car file** on the
+A car is a small `.json` file, separate from the app. All car models are in the folder [`car-models`](../car-models) at the top of this repository: `Lexus-LX-2025.json`,
+`Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4) and `BMW-X6-xDrive35d-2026.json` (needs app 1.5). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 

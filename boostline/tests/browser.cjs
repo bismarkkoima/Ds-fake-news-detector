@@ -90,7 +90,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     await p.context().close()
   }
   if (want('cars')) {
-    const p = await open('cars', 1366, 768, false), lx = path.resolve(__dirname, '../cars/Lexus-LX-2025.json'), g = () => p.evaluate(() => boostline.build)
+    const p = await open('cars', 1366, 768, false), lx = path.resolve(__dirname, '../../car-models/Lexus-LX-2025.json'), g = () => p.evaluate(() => boostline.build)
     const settle = async () => { await p.waitForTimeout(150); await p.ready() }
     await p.locator('.file').first().setInputFiles(lx); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('Lexus')); await settle(); await p.shot('lexus')
     assert.equal(await p.evaluate(() => boostline.view.parts.some((q) => q.id === 'door-rear-r')), true)
@@ -119,7 +119,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     assert.ok((await p.evaluate(() => Math.max(...boostline.build.car.roof.map((q) => q[1])))) > h0 + 0.05, 'dragging a dot raises the roof')
     await p.button('Show the car in 3D').click(); await p.shot('traced')
     // a car with a measured body and its own cabin
-    const rr = path.resolve(__dirname, '../cars/Range-Rover-Sport-2026.json'), has = (id) => p.evaluate((id) => boostline.view.parts.some((q) => q.id === id), id)
+    const rr = path.resolve(__dirname, '../../car-models/Range-Rover-Sport-2026.json'), has = (id) => p.evaluate((id) => boostline.view.parts.some((q) => q.id === id), id)
     await p.locator('.file').first().setInputFiles(rr); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('Range')); await settle(); await p.shot('range-rover')
     assert.equal(await has('extra-carpet'), true); assert.equal(await p.evaluate(() => boostline.view.parts.filter((q) => q.id === 'dash').length), 1)
     await p.key('Tune'); await p.button('Body').click(); await p.button('Mesh').first().click(); await settle(); await p.shot('range-rover-mesh')
@@ -128,9 +128,9 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     const peak = await p.evaluate(() => { const t = boostline.trace, c = t.canvas.getBoundingClientRect(), v = t.view(), q = t.grips()[t.shape.shoulder.length + 4]; return [c.left + v.ox + q.x * v.k, c.top + v.oy - q.y * v.k] })
     await p.mouse.move(...peak); await p.mouse.down(); await p.mouse.move(peak[0], peak[1] - 30, { steps: 4 }); await p.mouse.up(); await settle()
     assert.ok((await high()) > top0 + 0.05, 'the measured roof follows the dragged dot'); await p.button('Show the car in 3D').click(); await p.shot('range-rover-tall')
-    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../cars/VW-Arteon-R-Line-2018.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('VW Arteon')); await settle(); await p.shot('arteon')
+    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/VW-Arteon-R-Line-2018.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('VW Arteon')); await settle(); await p.shot('arteon')
     assert.equal((await g()).chassis.style, 'turbine'); assert.equal(await has('extra-carpet'), true)
-    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../cars/BMW-X6-xDrive35d-2026.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('BMW X6')); await settle(); await p.shot('x6')
+    await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/BMW-X6-xDrive35d-2026.json')); await p.waitForFunction(() => document.querySelector('h1').textContent.startsWith('BMW X6')); await settle(); await p.shot('x6')
     assert.equal((await g()).chassis.style, 'double'); assert.equal(await has('extra-carpet'), true)
     // switching cars, and a file that is not a car
     await p.button('Choose another car').click(); await p.button('Hot hatch').click(); await settle(); assert.equal((await g()).car.name, 'Hot hatch'); await p.shot('hatch')
@@ -141,7 +141,7 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
   if (want('inside')) await Promise.all([['inside-pc', 1000, 600, false], ['inside-phone', 390, 844, true]].map(async ([name, w, h, touch]) => {
     const p = await open(name, w, h, touch), g = () => p.evaluate(() => { const v = boostline.view, c = v.camera.position, t = v.controls.target, d = t.clone().sub(c).normalize(); return { seated: !!v.seated, eye: [c.x, c.y, c.z], to: [d.x, d.y, d.z], fov: v.camera.fov, far: c.distanceTo(t) } })
     const still = () => p.waitForFunction(() => { const v = boostline.view; if (v.fly) v.land(); const k = v.camera.position.toArray().join() + v.camera.fov.toFixed(2), same = window.was === k; window.was = k; return same && !v.fly && !v.dirty }, null, { polling: 250 })
-    const load = async (f, n) => { await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../cars/' + f)); await p.waitForFunction((n) => document.querySelector('h1').textContent.startsWith(n), n); await p.ready(); await still() }
+    const load = async (f, n) => { await p.locator('.file').first().setInputFiles(path.resolve(__dirname, '../../car-models/' + f)); await p.waitForFunction((n) => document.querySelector('h1').textContent.startsWith(n), n); await p.ready(); await still() }
     const box = await p.locator('.stage').boundingBox(), cx = box.x + box.width / 2, cy = box.y + box.height * 0.7
     const drag = async (dx, dy) => { await p.mouse.move(cx, cy); await p.mouse.down(); await p.mouse.move(cx + dx, cy + dy, { steps: 6 }); await p.mouse.up(); await still() }
     await load('BMW-X6-xDrive35d-2026.json', 'BMW X6'); const out0 = await g()
