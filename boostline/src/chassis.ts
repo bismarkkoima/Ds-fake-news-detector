@@ -2,9 +2,10 @@ import { G, P3, PI, around, at, box, clamp, cyl, gear, lerp, merge, mirrorZ, out
 import * as THREE from 'three'
 import { CAR } from './body'
 import { Kit, Mat, Part } from './kit'
+import { OwnWheel, wheelParts } from './skin'
 
 export interface ChassisSpec {
-  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'flare' | 'mesh' | 'turbofan' | 'turbine' | 'double' | 'steel'; tyre: number
+  rim: number; spokes: number; dish: number; ride: number; style: 'star' | 'split' | 'twin' | 'flare' | 'mesh' | 'turbofan' | 'turbine' | 'double' | 'steel' | 'own'; tyre: number; own?: OwnWheel
   tip: 'hidden' | 'single' | 'dual' | 'quad' | 'centre' | 'side'; harness: boolean; twoTone: boolean; seats: number; ownCabin?: boolean; rhd: boolean; screens: boolean; awd: boolean
   brake: 'stock' | 'sport' | 'race'
   exhaust: 'stock' | 'sport' | 'race'
@@ -108,15 +109,16 @@ export function buildChassis(kit: Kit, s: ChassisSpec, m: Mounts, hi: number) {
   const spin: Part[] = []
   const Y = CAR.axleY, T = CAR.track
   const corners = [['fr', 'Front right', CAR.front, 1], ['fl', 'Front left', CAR.front, -1], ['rr', 'Rear right', CAR.rear, 1], ['rl', 'Rear left', CAR.rear, -1]] as const
-  const W = wheelGeo(s.rim, s.spokes, s.dish, hi, s.style, s.tyre)
+  // the wheel that came with the car, when it brought one
+  const own = s.style === 'own' ? s.own : undefined, W = wheelGeo(s.rim, s.spokes, own ? 80 : s.dish, hi, s.style, s.tyre), mine = own ? wheelParts(own, s.rim) : []
   const discR = { stock: 0.142, sport: 0.165, race: 0.182 }[s.brake]
   const low = s.ride / 1000
 
   for (const [id, label, x, side] of corners) {
-    const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g)), turn = (g: G) => (side < 0 && s.style === 'turbine' ? g.clone().rotateY(PI) : f(g)) // turbine blades sweep the same way on both sides, like on the real wheels
+    const f = (g: G) => (side > 0 ? g.clone() : mirrorZ(g)), turn = (g: G) => (side < 0 && (own ? own.turn : s.style === 'turbine') ? g.clone().rotateY(PI) : f(g)) // turbine blades sweep the same way on both sides, like on the real wheels
     const front = x > 0
     const wheel = kit.add('wheel-' + id, label + ' wheel', 'wheels', 'Alloy rim and radial tyre. A bigger rim leaves room for bigger brakes; the tyre is the only thing touching the road.', [0, 0, 1.15 * side],
-      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : 'rim'], [turn(W.arms), 'rim'], [f(W.nuts), 'chrome'], ...(W.dark ? [[f(W.dark), s.twoTone ? 'gloss' : 'rim'] as [G, Mat]] : []))
+      [f(W.tyre), 'rubber'], [f(W.barrel), s.twoTone ? 'gloss' : own ? own.back : 'rim'], ...(own ? mine.map(([g, m]): [G, Mat] => [turn(g), m]) : [[turn(W.arms), 'rim'], [f(W.nuts), 'chrome']] as [G, Mat][]), ...(W.dark ? [[f(W.dark), s.twoTone ? 'gloss' : 'rim'] as [G, Mat]] : []))
     wheel.inner.position.set(x, Y, T * side)
     spin.push(wheel)
     const holes: G[] = []

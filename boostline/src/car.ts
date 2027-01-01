@@ -30,7 +30,7 @@ export function buildCar(s: CarSpec) {
   // a car file can bring its own dash, screens and steering wheel
   const inside = shape.skin ?? shape.cabin
   const own = new Set(inside?.panels.map((t) => t.p).filter((p) => CABIN.includes(p) && !(p === 'seat' && s.chassis.harness) && !(p === 'seat-rear' && !s.chassis.rearSeats)))
-  const chassis = buildChassis(kit, { ...s.chassis, tyre: shape.tyre + s.chassis.bigger / 1000, seats: s.chassis.rearSeats ? shape.seats : 2, screens: shape.screens, rhd, ownCabin: own.has('pedals') }, { rear: engine.rear, exhaustOut: engine.exhaustOut, engineW: 0.4 }, s.detail)
+  const chassis = buildChassis(kit, { ...s.chassis, tyre: shape.tyre + s.chassis.bigger / 1000, seats: s.chassis.rearSeats ? shape.seats : 2, screens: shape.screens, rhd, ownCabin: own.has('pedals'), own: shape.skin?.wheel }, { rear: engine.rear, exhaustOut: engine.exhaustOut, engineW: 0.4 }, s.detail)
   kit.parts = kit.parts.filter((p) => !own.has(p.id.replace(/^seat-[rl]$/, 'seat')))
   // the steering column stays with a wheel that came with the car, also after the body has been stretched
   const was = inside && own.has('steering-wheel') ? inside.from : null, moved = was && morphOf(was, shape), column = was && moved ? { warp: fitter({ ...shape, ...was }).warp, by: shiftOf(moved, 'steering-wheel') } : null
@@ -64,6 +64,19 @@ export function buildCar(s: CarSpec) {
   const skin = kit.parts.length
   buildBody(kit, s.body, s.detail, shape, own, rhd !== shape.rhd)
   printed(kit, shape, s.body)
+  // the column ends inside the hub of a wheel that came with the car
+  const mine = own.has('steering-wheel') && kit.parts.find((p) => p.id === 'steering-wheel'), rod = kit.parts.find((p) => p.id === 'column')
+  if (mine && rod) {
+    const box = new THREE.Box3()
+    for (const m of mine.meshes) box.union(new THREE.Box3().setFromBufferAttribute(m.geometry.attributes.position as THREE.BufferAttribute))
+    const c = box.getCenter(new THREE.Vector3()), a = rod.meshes[0].geometry.attributes.position as THREE.BufferAttribute, r = new THREE.Box3().setFromBufferAttribute(a)
+    let y = 0, n = 0
+    for (let i = 0; i < a.count; i++) if (a.getX(i) < r.min.x + 0.02) { y += a.getY(i); n++ }
+    for (let i = 0; i < a.count; i++) {
+      const x = a.getX(i), t = Math.min(1, Math.max(0, (r.min.x + 0.42 - x) / 0.36))
+      a.setXY(i, Math.max(x, c.x), a.getY(i) + t * t * (3 - 2 * t) * (c.y - y / n))
+    }
+  }
   for (const p of kit.parts.slice(skin)) p.home.y = low
   const update = (deg: number, turbo: number, wheel: number) => {
     engine.update(deg, turbo)

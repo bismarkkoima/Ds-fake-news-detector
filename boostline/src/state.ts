@@ -76,7 +76,7 @@ export const PARTS: Record<string, string[]> = {
   'body.wing': ['none', 'lip', 'duck', 'street', 'gt', 'swan'], 'body.bumper': ['stock', 'open', 'mesh'], 'body.splitter': ['none', 'street', 'race'], 'body.skirts': ['none', 'street', 'race'], 'body.diffuser': ['none', 'street', 'race'],
   'body.hood': ['smooth', 'vented', 'scoop', 'cowl'], 'body.roof': ['none', 'scoop', 'fins', 'rack', 'rails'], 'body.heads': ['twin', 'led', 'round'], 'body.tails': ['round', 'bar'], 'body.mirrors': ['stock', 'race'],
   'body.graphics': ['none', 'blades', 'racing'], 'body.steps': ['none', 'board', 'slider'], 'body.bar': ['none', 'bull', 'winch'], 'chassis.brake': ['stock', 'sport', 'race'],
-  'chassis.style': ['star', 'split', 'twin', 'flare', 'mesh', 'turbofan', 'turbine', 'double', 'steel'], 'chassis.tip': ['hidden', 'single', 'dual', 'quad', 'centre', 'side'], 'chassis.drive': ['file', 'left', 'right'], 'look.finish': ['gloss', 'metallic', 'pearl', 'satin', 'matte', 'chrome'],
+  'chassis.style': ['star', 'split', 'twin', 'flare', 'mesh', 'turbofan', 'turbine', 'double', 'steel', 'own'], 'chassis.tip': ['hidden', 'single', 'dual', 'quad', 'centre', 'side'], 'chassis.drive': ['file', 'left', 'right'], 'look.finish': ['gloss', 'metallic', 'pearl', 'satin', 'matte', 'chrome'],
 }
 /** A build that starts from a car file: its shape plus the parts and colours stored with it. */
 export function buildFor(car: CarShape): Build {

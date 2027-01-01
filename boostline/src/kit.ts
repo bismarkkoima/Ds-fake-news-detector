@@ -11,7 +11,7 @@ export const SYSTEMS = {
 export type Sys = keyof typeof SYSTEMS
 export type Mat =
   | 'paint' | 'paint2' | 'trim' | 'glass' | 'lens' | 'redlens' | 'amber' | 'chrome' | 'steel' | 'alu' | 'iron' | 'rubber' | 'black'
-  | 'copper' | 'gold' | 'red' | 'blue' | 'yellow' | 'cloth' | 'rim' | 'hot' | 'white' | 'shell' | 'spark' | 'custom' | 'carbon' | 'clear' | 'caliper' | 'accent' | 'plate' | 'leather' | 'badge' | 'privacy' | 'gloss' | 'dark' | 'graphite' | 'wine' | 'seam'
+  | 'copper' | 'gold' | 'red' | 'blue' | 'yellow' | 'cloth' | 'rim' | 'hot' | 'white' | 'shell' | 'spark' | 'custom' | 'carbon' | 'clear' | 'caliper' | 'accent' | 'plate' | 'leather' | 'badge' | 'privacy' | 'gloss' | 'dark' | 'graphite' | 'wine' | 'seam' | 'bronze' | 'green'
 
 export class Part {
   /** Explode and edits move `group`; engine motion moves `inner`. */

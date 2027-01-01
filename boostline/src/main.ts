@@ -459,11 +459,11 @@ function tunePanel() {
     choice('Driven wheels', [['0', 'Rear'], ['1', 'All four']], t.awd ? 1 : 0, (v) => change(() => { t.awd = v === '1' }, 'shape')),
     slider('Weight with driver', t.mass, 900, 3500, 10, (v) => v + ' kg', T('mass')),
   ] }
-  function wheels() { return [
+  function wheels() { const hasOwn = !!shapeNow().skin?.wheel; return [
     h('h2', {}, 'Rims'),
-    choice('Rim style', [['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['flare', 'Flare'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['turbine', 'Turbine'], ['double', 'Double'], ['steel', 'Steel']], c.style, C('style')),
+    choice('Rim style', [...(hasOwn ? [['own', 'Original'] as [string, string]] : []), ['star', 'Star'], ['split', 'Split'], ['twin', 'Twin'], ['flare', 'Flare'], ['mesh', 'Mesh'], ['turbofan', 'Fan'], ['turbine', 'Turbine'], ['double', 'Double'], ['steel', 'Steel']], c.style, C('style')),
     choice('Rim colour', [['0', 'One colour'], ['1', 'Black behind']], on(c.twoTone), C('twoTone')),
-    slider('Rim size', c.rim, 15, 24, 1, (v) => v + ' inch', C('rim')), slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish')),
+    slider('Rim size', c.rim, 15, 24, 1, (v) => v + ' inch', C('rim')), ...(hasOwn && c.style === 'own' ? [] : [slider('Spokes', c.spokes, 3, 16, 1, String, C('spokes')), slider('Dish', c.dish, 0, 70, 5, (v) => v + ' mm', C('dish'))]),
     h('h2', {}, 'Tyres and brakes'),
     choice('Tyres', [['street', 'Street'], ['semi', 'Semi-slick'], ['slick', 'Slick']], t.tyre, T('tyre')), slider('Bigger tyres', c.bigger, 0, 80, 5, (v) => (v ? `+${v} mm radius` : 'Standard'), C('bigger')),
     choice('Brakes', [['stock', 'Stock'], ['sport', 'Sport'], ['race', 'Race']], c.brake, C('brake')),

@@ -14,7 +14,9 @@ export interface SkinPanel { p: string; k: 'panel' | 'mesh' | 'loft' | 'tube'; f
 /** A finished shape, for bodies with flat facets and crisp edges that smooth nets cannot follow and for cabins with thousands of small details: points in tenths of a millimetre, normals and triangles, packed as text.
  *  `r` stays the outline of a 'panel'; for a 'loft' it holds two points in its middle. */
 export type Baked = [string, string, string]
-export interface Skin { ref: [number, number, number, number, number]; nets: Record<string, Net>; panels: SkinPanel[]; from: Outline }
+export interface Skin { ref: [number, number, number, number, number]; nets: Record<string, Net>; panels: SkinPanel[]; from: Outline; wheel?: OwnWheel }
+/** The wheel the car came with, as finished shapes: x and y in the plane of the rim, z out of the car, drawn for a rim of `rim` inches. `turn`: the spokes sweep the same way on both sides of the car. `back`: colour of the barrel behind them. */
+export interface OwnWheel { rim: number; turn: boolean; back: Mat; parts: { m: Mat; b: Baked }[] }
 /** A cabin on its own, for a car whose body is drawn from outlines. */
 export type Cabin = Pick<Skin, 'panels' | 'from'>
 /** The side view the body was measured with. When someone drags that outline later, the measured body stretches along. */
@@ -264,6 +266,19 @@ function unpack(b: any): { v: Float32Array; n: Float32Array; t: Uint16Array } | 
     return { v: Float32Array.from(v, (x) => x / 1e4), n: Float32Array.from(n, (x) => x / 127), t }
   } catch { return null }
 }
+/** The car's own wheel at another rim size: it grows in the plane of the rim and keeps its depth. */
+export function wheelParts(w: OwnWheel, rim: number): [G, Mat][] {
+  const k = (rim * 0.0254 + 0.016) / (w.rim * 0.0254 + 0.016)
+  return w.parts.map(({ m, b }) => {
+    const { v, n, t } = unpack(b)!, g = new THREE.BufferGeometry(); for (let i = 0; i < v.length; i++) if (i % 3 < 2) v[i] *= k
+    g.setAttribute('position', new THREE.BufferAttribute(v, 3)); g.setAttribute('normal', new THREE.BufferAttribute(n, 3)); g.setIndex(new THREE.BufferAttribute(t, 1)); return [g, m]
+  })
+}
+const readWheel = (j: any, mats: readonly string[]): OwnWheel | undefined => {
+  if (!j || typeof j !== 'object' || !Number.isFinite(j.rim) || j.rim < 13 || j.rim > 26 || !Array.isArray(j.parts)) return undefined
+  const parts = j.parts.slice(0, 20).filter((t: any) => t && mats.includes(t.m) && unpack(t.b)).map((t: any) => ({ m: t.m, b: t.b }))
+  return parts.length ? { rim: j.rim, turn: j.turn === true, back: mats.includes(j.back) ? j.back : 'rim', parts } : undefined
+}
 const num = (x: any, a: number, b: number, d: number) => (Number.isFinite(x) ? clamp(x, a, b) : d)
 const pts = (l: any, n: number, most: number) => Array.isArray(l) && l.length >= 2 && l.length <= most && l.every((p: any) => Array.isArray(p) && p.length === n && p.every((x: any) => Number.isFinite(x) && Math.abs(x) < 20))
 const readPanels = (list: any, mats: readonly string[], nets: Record<string, Net>): SkinPanel[] => (Array.isArray(list) ? list : []).slice(0, 900).filter((t: any) => t && ['panel', 'mesh', 'loft', 'tube'].includes(t.k) && mats.includes(t.m) && Array.isArray(t.r) && t.r.length > 0 && t.r.length <= 160 && (t.b === undefined || ((t.k === 'panel' || t.k === 'loft') && !!unpack(t.b))) && (t.k === 'panel' || t.k === 'mesh' ? nets[t.f] && t.r.every((r: any) => pts(r, 2, 200) && r.length >= 3) : t.r.every((r: any) => pts(r, 3, 120)) && (t.k === 'tube' || t.r.every((r: any) => r.length === t.r[0].length))))
@@ -289,6 +304,6 @@ export function parseSkin(j: any, mats: readonly string[], shape: Outline): Skin
     const folds = (Array.isArray(n.folds) ? n.folds : []).slice(0, 12).filter((f: any) => f && pts(f.line, 2, 40) && pts(f.k, 2, 40)).map((f: any) => ({ line: f.line, k: f.k, r: num(f.r, 0.002, 0.2, 0.012), side: f.side === -1 ? -1 : 1, up: f.up === true }))
     nets[name] = { axis: n.axis, a: n.a, b: n.b, na, nb, ev, warp: num(n.warp, 0.4, 1.3, 1), folds, c: n.c }
   }
-  const panels = readPanels(j.panels, mats, nets)
-  return panels.length ? { ref: j.ref, nets, panels, from: readFrom(j.from, shape) } : undefined
+  const panels = readPanels(j.panels, mats, nets), wheel = readWheel(j.wheel, [...mats, 'rim'])
+  return panels.length ? { ref: j.ref, nets, panels, from: readFrom(j.from, shape), ...(wheel ? { wheel } : {}) } : undefined
 }
