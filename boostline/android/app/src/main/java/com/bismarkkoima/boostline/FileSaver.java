@@ -13,12 +13,13 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
-/** Lets the page write files into the phone's Downloads folder, a piece at a time so big models fit in memory. */
+/** Lets the page write files into the phone's Downloads folder, and pictures into its gallery, a piece at a time so big ones fit in memory. */
 public class FileSaver {
     private static final class Open {
         Uri uri;
         OutputStream out;
         String name;
+        String folder;
     }
 
     private final ContentResolver resolver;
@@ -39,17 +40,26 @@ public class FileSaver {
     public synchronized String begin(String name, String mime) {
         Open o = new Open();
         o.name = safeName(name);
+        boolean picture = mime.startsWith("image/");
+        o.folder = picture ? "Pictures/Boostline" : "Downloads/Boostline";
+        Uri where = picture ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Downloads.EXTERNAL_CONTENT_URI;
         try {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, o.name);
             // a generic type stops Android from adding a second ending to .glb and .stl names
-            v.put(MediaStore.MediaColumns.MIME_TYPE, mime.equals("application/json") ? mime : "application/octet-stream");
-            v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Boostline");
+            v.put(MediaStore.MediaColumns.MIME_TYPE, picture || mime.equals("application/json") ? mime : "application/octet-stream");
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, picture ? "Pictures/Boostline" : "Download/Boostline");
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             try {
-                o.uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-            } catch (IllegalArgumentException e) { // type refused: let the phone work it out from the name
-                v.remove(MediaStore.MediaColumns.MIME_TYPE);
+                o.uri = resolver.insert(where, v);
+            } catch (IllegalArgumentException e) {
+                if (picture) { // the gallery does not know this kind of picture: keep it as a plain download
+                    o.folder = "Downloads/Boostline";
+                    v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream");
+                    v.put(MediaStore.MediaColumns.RELATIVE_PATH, "Download/Boostline");
+                } else { // type refused: let the phone work it out from the name
+                    v.remove(MediaStore.MediaColumns.MIME_TYPE);
+                }
                 o.uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
             }
             if (o.uri == null) return "";
@@ -88,7 +98,7 @@ public class FileSaver {
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.IS_PENDING, 0);
             resolver.update(o.uri, v, null, null);
-            return "Downloads/Boostline/" + o.name;
+            return o.folder + "/" + o.name;
         } catch (IOException | RuntimeException e) {
             drop(o);
             return "";

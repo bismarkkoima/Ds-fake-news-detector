@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LAYOUTS, LayoutId, cylinders, exhaustLift, intakeLift, pinHeight, strokeName } from '../src/layouts'
@@ -7,6 +8,8 @@ import { buildCar } from '../src/car'
 import { buildFor, carFile, expand, fresh, parse, slim, squeeze, store, whole } from '../src/state'
 import { CarShape, parseShape } from '../src/shape'
 import { shell } from '../src/skin'
+import { measure, pieces } from '../src/picture'
+import { Room, room } from '../src/sets'
 
 const base: Tune = { layout: 'I6', bore: 86, stroke: 86, cr: 10, redline: 7000, cam: 0, headwork: 0, internals: 0, induction: 'na', boost: 0, turboSize: 0.4, intercooler: 1, injector: 440, fuel: 'p98', exhaust: 'stock', nitrous: 0, mass: 1500, tyre: 'street' }
 const turbo: Tune = { ...base, cr: 8.5, induction: 'turbo', boost: 0.8, injector: 650, internals: 1 }
@@ -150,6 +153,30 @@ test('the Lexus brings its own cabin, and its screens stay readable with the whe
   assert.ok(points(c, 'gauges', 'lens').every((p) => p[2] > 0.1) && points(l, 'gauges', 'lens').every((p) => p[2] < -0.1), 'the instruments change sides')
   assert.equal(line(points(l, 'gauges', 'lens'), (z) => z + 0.81), line(points(c, 'gauges', 'lens'), (z) => z), 'their figures move across')
   assert.notEqual(line(points(l, 'gauges', 'lens'), (z) => -z), line(points(c, 'gauges', 'lens'), (z) => z), 'and are not turned into mirror writing')
+})
+test('pictures have the asked size and shape, and big HEIF files are cut into pieces phones can open', () => {
+  assert.deepEqual(measure(3840, 16 / 9), [3840, 2160]); assert.deepEqual(measure(3840, 9 / 16), [2160, 3840]); assert.deepEqual(measure(1920, 1), [1920, 1920])
+  for (const long of [1920, 3840, 7680]) for (const a of [16 / 9, 1, 4 / 5, 9 / 16, 1.593, 0.47]) for (const side of measure(long, a)) {
+    const n = pieces(side); assert.equal(side % 8, 0); assert.ok(side / n <= 4096 && side % (n * 2) === 0, `${side} in ${n} even pieces`)
+  }
+})
+test('backdrop rooms are lit, leave room for the car, and things in them cast shadows', () => {
+  for (const name of ['studio', 'garage', 'design'] as const) {
+    const r = room(name), floor = r.light([3, 0, 0], [0, 1, 0]), parts = r.bake()
+    assert.ok(floor.every((v) => v > 0.3 && v < 3), `${name} floor light ${floor}`)
+    assert.ok(parts.length > 5 && parts.length < 60, `${name} is drawn in ${parts.length} pieces`)
+    for (const p of parts) {
+      const a = p.g.attributes.position.array, c = p.g.attributes.color.array
+      for (let i = 0; i < a.length; i += 3) {
+        assert.ok([a[i], a[i + 1], a[i + 2], c[i], c[i + 1], c[i + 2]].every((v) => Number.isFinite(v)) && c[i] >= 0, `${name} ${p.group}`)
+        assert.ok(!(Math.abs(a[i]) < 2.9 && Math.abs(a[i + 2]) < 1.3 && a[i + 1] < 2.3), `${name}: ${p.group} stands where the car goes`)
+      }
+    }
+  }
+  // a box on the floor keeps lamp light from the floor behind it
+  const r = new Room([-5, 0, -5], [5, 4, 5], [0, 0, 0]); r.lamp('lamp', [-4, 1, 0], [0, 0.5, 0], [0, 0, 0.5], 0xffffff, 5, [1, 1])
+  const spot = () => r.light([2, 0, 0], [0, 1, 0])[0], open = spot(); r.put('box', 0xffffff, new THREE.BoxGeometry(0.4, 2, 2).translate(0, 1, 0))
+  assert.ok(open > 0, 'the lamp reaches the floor'); assert.equal(spot(), 0, 'and not through a box')
 })
 test('ready-made meshes are read, stretched and refused when damaged', () => {
   const pack = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64'), b = [pack(new Int16Array([0, 9000, 3000, 1000, 9000, 3000, 0, 9000, 4000])), pack(new Int8Array([0, 127, 0, 0, 127, 0, 0, 127, 0])), pack(new Uint16Array([0, 2, 1]))]

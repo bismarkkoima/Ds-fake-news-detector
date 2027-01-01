@@ -98,6 +98,10 @@ input::placeholder { color: var(--dim); }
 
 .toast { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); max-width: min(520px, 90vw); background: #e8f6fa; color: #04151c; padding: 10px 16px; border-radius: 3px; font-weight: 600; z-index: 5; }
 .busy { position: absolute; inset: 0; display: grid; place-items: center; background: #000a; color: var(--phos); font-weight: 600; }
+/* pictures: what lies outside the frame is shaded, and the last view stays up while a picture is drawn */
+.frame { position: absolute; box-shadow: 0 0 0 2000px #000000b8; outline: 1px solid #ffffff55; pointer-events: none; }
+.stage canvas.still { z-index: 0; pointer-events: none; }
+.busy { z-index: 1; } .busy.light { background: #0006; align-items: end; padding-bottom: 24px; text-shadow: 0 1px 3px #000; }
 [hidden] { display: none !important; }
 .file { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 
@@ -120,3 +124,10 @@ input::placeholder { color: var(--dim); }
 
 .seg.tabs, .seg.three { grid-template-columns: repeat(3, 1fr); } .seg.tabs { margin: 10px 0 4px; }
 .sys button[aria-current=true] { color: var(--phos); }
+
+.seg.grid.three { grid-template-columns: repeat(3, 1fr); } .seg.grid.three button:last-child:nth-child(3n+1) { grid-column: 1 / -1; }
+/* on small screens the picture buttons sit at the bottom, clear of the car and of the rev counter */
+@media (max-width: 900px) {
+  .tools { inset: 10px; align-content: flex-start; max-width: none; } .tools .shots { position: absolute; left: 0; bottom: 0; }
+  .stage:has(.tach:not([hidden])) .tools .shots { bottom: 54px; }
+}

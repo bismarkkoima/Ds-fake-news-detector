@@ -16,7 +16,7 @@ const host = () => (window as any).BoostHost as Host | undefined
 const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
 /** Saves a file and says where it went. */
 export async function save(name: string, mime: string, data: BlobPart): Promise<string> {
-  const blob = new Blob([data], { type: mime }), h = host()
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime }), h = host()
   if (h) {
     const id = h.begin(name, mime)
     if (!id) throw new Error('The phone would not let the app create the file.')

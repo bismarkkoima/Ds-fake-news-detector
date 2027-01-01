@@ -46,6 +46,31 @@ public class AppTest {
     }
 
     @Test
+    public void putsPicturesInTheGallery() {
+        for (String[] k : new String[][]{{"png", "image/png"}, {"jpg", "image/jpeg"}, {"heic", "image/heic"}}) {
+            ByteArrayOutputStream got = new ByteArrayOutputStream();
+            FileSaver s = saver(got);
+            String id = s.begin("Lexus-LX-2025." + k[0], k[1]);
+            assertFalse(id.isEmpty());
+            assertTrue(s.write(id, Base64.encodeToString(A, Base64.NO_WRAP)));
+            assertEquals("Pictures/Boostline/Lexus-LX-2025." + k[0], s.finish(id));
+            assertArrayEquals(A, got.toByteArray());
+        }
+    }
+
+    @Test
+    @Config(sdk = 29)
+    public void keepsPicturesTheGalleryRefuses() {
+        ByteArrayOutputStream got = new ByteArrayOutputStream();
+        FileSaver s = saver(got);
+        String id = s.begin("car.odd", "image/odd");
+        assertFalse(id.isEmpty());
+        assertTrue(s.write(id, Base64.encodeToString(A, Base64.NO_WRAP)));
+        assertEquals("Downloads/Boostline/car.odd", s.finish(id));
+        assertArrayEquals(A, got.toByteArray());
+    }
+
+    @Test
     public void reportsAFullDisk() {
         FileSaver s = saver(new OutputStream() {
             @Override
@@ -66,10 +91,12 @@ public class AppTest {
     }
 
     private static FileSaver saver(OutputStream out) {
-        // real phones know this type; the simulator starts with an empty list
+        // real phones know these types; the simulator does not
         shadowOf(android.webkit.MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("bin", "application/octet-stream");
+        shadowOf(android.webkit.MimeTypeMap.getSingleton()).addExtensionMimeTypeMapping("heic", "image/heic");
         android.content.ContentResolver r = RuntimeEnvironment.getApplication().getContentResolver();
-        for (int i = 1; i < 5; i++) shadowOf(r).registerOutputStream(android.net.Uri.parse("content://media/external/downloads/" + i), out);
+        for (int i = 1; i < 9; i++)
+            for (String s : new String[]{"downloads", "images/media"}) shadowOf(r).registerOutputStream(android.net.Uri.parse("content://media/external/" + s + "/" + i), out);
         return new FileSaver(r);
     }
 }

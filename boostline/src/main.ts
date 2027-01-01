@@ -4,6 +4,8 @@ import { EngineBuild } from './engine'
 import { G, at, box, cyl, gear, plate, poly, spring, turned, PI } from './geo'
 import { Imported, exportModel, importModel, save } from './io'
 import { Kit, Part, SYSTEMS, Sys } from './kit'
+import { FILES, Format, encode, measure } from './picture'
+import { Backdrop } from './stage'
 import { LAYOUTS, strokeName } from './layouts'
 import { MapView } from './mapview'
 import { FUELS, LOAD, Point, RPM, Warning, at as sample, boostAt, boosted, check, displacement, dyno, knockLimit, sprint } from './sim'
@@ -49,7 +51,8 @@ const callout = h('div', { class: 'callout', hidden: true }), busy = h('div', { 
 const tachOut = h('output'), tachBar = h('i'), rev = h('button', { class: 'btn rev' }, 'Hold to rev')
 const tach = h('div', { class: 'tach', hidden: true }, tachOut, h('div', { class: 'leds' }, tachBar), rev)
 const sketch = h('canvas', { class: 'plot', hidden: true, role: 'img', 'aria-label': 'Side outline of the car. Drag the dots to change its shape.' }) as HTMLCanvasElement
-const stage = h('div', { class: 'stage' }, canvas, plot, sketch, tools, callout, tach, busy)
+const frame = h('div', { class: 'frame', hidden: true })
+const stage = h('div', { class: 'stage' }, canvas, plot, sketch, frame, tools, callout, tach, busy)
 const led = h('span', { class: 'led' })
 const keys = MODES.map(([id, label], i) => h('button', { onclick: () => go(id), 'data-mode': id }, h('em', {}, i + 1), label))
 const startKey = h('button', { class: 'start', 'aria-pressed': 'false', onclick: () => toggleEngine() }, 'Start')
@@ -90,7 +93,7 @@ function apply(what: 'shape' | 'color' | 'sim' | 'edit') {
   simulate(); draw()
 }
 function step(from: string[], to: string[]) {
-  if (!from.length) return
+  if (!from.length || photo) return
   to.push(slim(build)); build = whole(from.pop()); apply('shape')
 }
 function simulate() {
@@ -148,7 +151,7 @@ function rebuild() {
     } catch (e) { console.error(e); toast('This combination could not be built. Undo the last change.') }
     busy.hidden = true
     if (seat) sit(seat, true, false) // the seat may have moved, or belong to another car now
-    scopeView(); draw()
+    scopeView(); if (photo) { view.dress(backdrop(), photo.what === 'all'); if (!seat) angle(photo.side, true) } draw()
   }, 0))
 }
 
@@ -156,13 +159,13 @@ function rebuild() {
 function scopeView() {
   const inEngine = mode === 'engine' && !imported
   const engineSet = car ? new Set(car.engine.parts) : new Set()
-  view.isolate = solo ? (p) => p.id === solo : inEngine ? (p) => engineSet.has(p) : null
+  view.isolate = photo ? (photo.what === 'part' ? (p) => p.id === photo.part : photo.what === 'engine' ? (p) => engineSet.has(p) : null) : solo ? (p) => p.id === solo : inEngine ? (p) => engineSet.has(p) : null
   view.refresh()
 }
 let solo: string | null = null, wantCut = true
 function go(m: Mode, first = false) {
   const was = mode
-  mode = m; solo = null; endTrace()
+  mode = m; solo = null; endTrace(); endPhoto()
   if (was !== m) { view.selected = null; view.spot = null; view.explode = 0 }
   view.cutaway = m === 'engine' && wantCut
   const is2d = m === 'dyno'
@@ -191,6 +194,7 @@ function sit(s: Seat | null, now = false, reset = true) {
   if (reset) scopeView()
 }
 function home(now = false) {
+  if (photo && !seat) return angle(photo.side, now)
   if (seat && mode !== 'engine' && !imported) return sit(seat, now)
   seat = null; view.stand()
   if (mode === 'engine' && !imported) { const [x, y] = car?.at ?? [0, 0]; view.look([3.0 + x, 1.25 + y, 1.55], [1.42 + x, 0.49 + y, 0], now) }
@@ -230,7 +234,7 @@ function draw() {
   const peak = run.length ? run.reduce((a, b) => (b.power > a.power ? b : a)) : null, tq = Math.max(...run.map((p) => p.torque))
   const bad = warnings[0]
   read.replaceChildren(
-    h('button', { onclick: () => step(undo, redo), disabled: !undo.length }, 'Undo'), h('button', { onclick: () => step(redo, undo), disabled: !redo.length }, 'Redo'),
+    h('button', { onclick: () => step(undo, redo), disabled: !undo.length || !!photo }, 'Undo'), h('button', { onclick: () => step(redo, undo), disabled: !redo.length || !!photo }, 'Redo'),
     h('span', {}, h('strong', {}, Math.round(peak?.power ?? 0)), 'hp'), h('span', {}, h('strong', {}, Math.round(tq)), 'Nm'),
     h('button', { class: 'lamp ' + (bad?.level ?? ''), onclick: () => go('dyno') }, bad ? bad.title : 'Engine safe'))
   const is3d = tracing ? false : mode === 'car' || mode === 'engine' || mode === 'tune' || mode === 'files'
@@ -238,9 +242,11 @@ function draw() {
   tools.replaceChildren(...(is3d ? [
     seg([['paint', 'Paint'], ['mesh', 'Mesh'], ['wire', 'Wire'], ['xray', 'X-ray']], view.shade, (v) => { view.shade = v as Shade; view.refresh(); draw() }),
     seat ? seg([...SEATS.filter(([id]) => view.seats()[id]), ['out', 'Outside']], seat, (v) => { sit(v === 'out' ? null : (v as Seat)); draw() })
-      : seg([['home', 'Reset view'], ...(mode !== 'engine' && !imported && view.seats().driver ? [['in', 'Sit inside'] as [string, string]] : [])], '', (v) => { if (v === 'in') { sit('driver'); draw() } else home() })] : mode === 'map' ? [seg([['fuel', 'Fuel'], ['ign', 'Spark']], table, (v) => { table = v as any; showMap(); draw() })] : []))
+      : photo ? null : seg([['home', 'Reset view'], ...(mode !== 'engine' && !imported && view.seats().driver ? [['in', 'Sit inside'] as [string, string]] : [])], '', (v) => { if (v === 'in') { sit('driver'); draw() } else home() }),
+    photo ? null : seg([['shot', 'Screenshot'], ['studio', 'Photo studio']], '', (v) => (v === 'shot' ? takePicture(true) : startPhoto()), 'shots')].filter(Boolean)
+    : mode === 'map' ? [seg([['fuel', 'Fuel'], ['ign', 'Spark']], table, (v) => { table = v as any; showMap(); draw() }), seg([['shot', 'Screenshot']], '', () => takePicture(true), 'shots')] : []))
   sid = 0
-  const P = { car: carPanel, engine: enginePanel, tune: tunePanel, map: mapPanel, dyno: dynoPanel, files: filesPanel }[mode]
+  const P = photo ? photoPanel : { car: carPanel, engine: enginePanel, tune: tunePanel, map: mapPanel, dyno: dynoPanel, files: filesPanel }[mode]
   panel.replaceChildren(...P().flat(9).filter(Boolean))
   panel.scrollTop = top
   if (active) (panel.querySelector(`[data-key="${CSS.escape(active)}"]`) as HTMLElement)?.focus({ preventScroll: true })
@@ -572,6 +578,7 @@ function dynoPanel() {
   const peak = run.reduce((a, b) => (b.power > a.power ? b : a)), tq = run.reduce((a, b) => (b.torque > a.torque ? b : a))
   return [
     btn(sweep ? 'Running' : 'Run the dyno', startRun, 'go full', !!sweep),
+    btn('Screenshot of the graph', () => takePicture(true), 'full', !!sweep),
     h('div', { class: 'stat' }, h('span', {}, 'Peak power'), h('b', {}, `${Math.round(peak.power)} hp at ${peak.rpm}`)),
     h('div', { class: 'stat' }, h('span', {}, 'Peak torque'), h('b', {}, `${Math.round(tq.torque)} Nm at ${tq.rpm}`)),
     h('div', { class: 'stat' }, h('span', {}, 'At the wheels'), h('b', {}, `${Math.round(peak.power * 0.85)} hp`)),
@@ -586,11 +593,13 @@ function dynoPanel() {
     h('p', {}, 'These are estimates for comparing builds. Have a real car tuned by a professional.'),
   ]
 }
-function drawDyno() {
+/** Draws the graph on screen, or into `out` at any size for a picture. */
+function drawDyno(out?: HTMLCanvasElement) {
   if (!plot.clientWidth) return
-  const { g, W, H } = fit(plot), pts = sweep || drawn.length ? drawn : run, all = [...run, ...lastRun]
+  const { g, W, H } = out ? { g: out.getContext('2d'), W: plot.clientWidth, H: plot.clientHeight } : fit(plot), pts = sweep || drawn.length ? drawn : run, all = [...run, ...lastRun]
   const max = Math.ceil((Math.max(...all.map((p) => Math.max(p.power, p.torque))) * 1.08) / 100) * 100 || 100, red = Math.max(build.tune.redline, 1500)
-  const L = 46, R = 16, T = 40, B = engineOn ? 76 : 34
+  const L = 46, R = 16, T = 40, B = engineOn && !out ? 76 : 34
+  if (out) { g.fillStyle = '#03080b'; g.fillRect(0, 0, out.width, out.height); g.scale(out.width / W, out.height / H) }
   const X = (r: number) => L + ((r - 1000) / (red + 300 - 1000)) * (W - L - R), Y = (v: number) => T + (1 - v / max) * (H - T - B)
   g.font = '500 14px "Barlow Semi Condensed"'; g.lineWidth = 1
   const stepV = max > 1200 ? 200 : max > 500 ? 100 : 50
@@ -609,6 +618,88 @@ function drawDyno() {
   }
 }
 
+// ---- pictures
+type Shape2 = 'screen' | 'wide' | 'square' | 'tall' | 'phone'
+const SHAPES2: Record<Shape2, [string, number]> = { screen: ['Screen', 0], wide: ['16:9', 16 / 9], square: ['1:1', 1], tall: ['4:5', 4 / 5], phone: ['9:16', 9 / 16] }
+const SIDES: Record<string, [string, number[]]> = { corner: ['Corner', [0.72, 0.15, 0.58]], front: ['Front', [1, 0.07, 0]], side: ['Side', [0, 0.06, 1]], rear: ['Rear', [-0.72, 0.17, 0.58]], back: ['Back', [-1, 0.09, 0]], top: ['Top', [0, 1, 0.02]] }
+const BACKS: [Backdrop | 'app', string][] = [['studio', 'Photo studio'], ['garage', 'Garage'], ['design', 'Design studio'], ['white', 'White'], ['black', 'Black'], ['clear', 'Cut out'], ['app', 'As in the app']]
+/** What was chosen last time is kept. */
+const pref = (() => { const p = { set: 'studio' as Backdrop | 'app', shape: 'screen' as Shape2, size: 3840, kind: 'png' as Format }; try { const o = JSON.parse(safe('boostline.photo') ?? '{}'); if (BACKS.some(([k]) => k === o.set)) p.set = o.set; if (o.shape in SHAPES2) p.shape = o.shape; if ([1920, 3840, 7680].includes(o.size)) p.size = o.size; if (o.kind in FILES) p.kind = o.kind } catch { /* start fresh */ } return p })()
+const keep = () => { try { localStorage.setItem('boostline.photo', JSON.stringify(pref)) } catch { /* not saved */ } }
+let photo: { what: 'all' | 'engine' | 'part'; part: string | null; name: string; side: string; from: { seat: Seat | null; pos: THREE.Vector3; target: THREE.Vector3 } } | null = null
+const backdrop = () => (pref.set === 'app' ? null : pref.set)
+/** Runs slow work behind a notice, after the notice has been painted. */
+const behind = (text: string, f: () => void | Promise<void>) => new Promise<void>((done) => { busy.textContent = text; busy.hidden = false; requestAnimationFrame(() => setTimeout(async () => { try { await f() } catch (e) { console.error(e); toast('This could not be drawn on this device.') } busy.hidden = true; busy.textContent = 'Building 3D model'; done() }, 0)) })
+function frameBox() {
+  const W = stage.clientWidth, H = stage.clientHeight, a = (photo && SHAPES2[pref.shape][1]) || W / Math.max(1, H), w = Math.min(W, H * a), q = w / a
+  return { x: (W - w) / 2, y: (H - q) / 2, w, h: q }
+}
+/** Shades what will not be in the picture. */
+function placeFrame() { frame.hidden = !photo || pref.shape === 'screen'; const b = frameBox(); frame.style.cssText = `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px` }
+function angle(side: string, now = false) {
+  photo.side = side; if (seat) { seat = null; view.stand(); now = true }
+  const b = frameBox(); view.frameUp(SIDES[side][1], b.w / b.h, now)
+}
+function setUp(fly = true) {
+  scopeView(); placeFrame()
+  return behind(pref.set === 'garage' ? 'Opening the garage' : 'Setting up the picture', () => { if (!photo) return; view.dress(backdrop(), photo.what === 'all'); if (fly && !seat) angle(photo.side, true); if (seat) sit(seat, true, false) })
+}
+function startPhoto() {
+  if (photo || imported === undefined || !busy.hidden) return
+  const p = view.selected ?? view.parts.find((q) => q.id === solo) ?? null
+  view.arrive()
+  photo = { what: p ? 'part' : mode === 'engine' && !imported ? 'engine' : 'all', part: p?.id ?? null, name: p?.name ?? '', side: 'corner', from: { seat, pos: view.camera.position.clone(), target: view.controls.target.clone() } }
+  view.selected = null; view.spot = null; view.mark(null); solo = null
+  setUp().then(() => photo && draw()); draw(); panel.scrollTop = 0
+}
+function endPhoto() { if (!photo) return; photo = null; frame.hidden = true; view.dress(null); scopeView() }
+function closePhoto() { const { from } = photo; endPhoto(); if (from.seat) sit(from.seat, true); else { seat = null; view.stand(); view.put(from.pos, from.target) } draw(); panel.scrollTop = 0 }
+function photoPanel() {
+  const set = (f: () => void, fly = false, redo = false) => { f(); keep(); placeFrame(); if (redo) setUp(fly).then(draw); else if (fly && !seat) angle(photo.side); draw() }
+  const [W, H] = measure(pref.size, frameBox().w / frameBox().h), closed = pref.set === 'clear'
+  return [
+    btn('Save picture', () => takePicture(), 'go full'), h('p', {}, `Only the model and its backdrop, ${W} × ${H} pixels. Drag to turn it, pinch to zoom.`),
+    choice('In the picture', [...(photo.part ? [['part', photo.name] as [string, string]] : []), ['all', imported ? 'Model' : 'Whole car'], ...(imported ? [] : [['engine', 'Engine'] as [string, string]])], photo.what, (v) => set(() => { photo.what = v as any; if (v !== 'all') { seat = null; view.stand() } }, true, true)),
+    photo.what === 'engine' && choice('Engine casing', [['1', 'See-through'], ['0', 'Closed']], view.cutaway ? 1 : 0, (v) => { view.cutaway = v === '1'; view.refresh(); draw() }),
+    h('div', { class: 'row' }, h('span', { class: 'lab' }, 'Backdrop'), seg(BACKS as [string, string][], pref.set, (v) => set(() => { pref.set = v as any; if (v === 'clear') pref.kind = 'png' }, false, true), 'grid three')),
+    closed && h('p', {}, 'The model is cut out, ready to paste into other pictures. Only PNG can do this.'),
+    h('div', { class: 'row' }, h('span', { class: 'lab' }, 'View from'), seg([...Object.entries(SIDES).map(([k, [l]]) => [k, l] as [string, string]), ...(photo.what === 'all' && !imported && view.seats().driver ? [['in', 'Driver\'s seat'] as [string, string]] : [])], seat ? 'in' : photo.side, (v) => { if (v === 'in') sit('driver'); else angle(v); draw() }, 'grid three')),
+    choice('Shape', Object.entries(SHAPES2).map(([k, [l]]) => [k, l] as [string, string]), pref.shape, (v) => set(() => { pref.shape = v as any }, true)),
+    choice('Size', [['1920', 'Full HD'], ['3840', '4K'], ['7680', '8K']], pref.size, (v) => set(() => { pref.size = +v })),
+    choice('File type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['heif', 'HEIF']], pref.kind, (v) => set(() => { pref.kind = v as any; if (closed && v !== 'png') pref.set = 'white' }, false, closed && v !== 'png')),
+    h('p', {}, { png: 'PNG keeps every pixel exactly. The biggest files.', jpeg: 'JPEG opens everywhere and is much smaller.', heif: 'HEIF is what newer phones use. It takes a few seconds longer to save; on Windows it may need the HEIF extension from the Microsoft Store.' }[pref.kind]),
+    btn('Done', closePhoto, 'full'),
+  ]
+}
+/** Saves a picture of the model on this screen without any buttons. `quick` takes it exactly as it is shown now. */
+async function takePicture(quick = false) {
+  if (view.held || !busy.hidden) return
+  const box = frameBox(), [W, H] = measure(pref.size, box.w / box.h), sel = view.selected, map = mode === 'map', cam = map ? maps.camera : view.camera, name = mode === 'dyno' ? 'dyno' : map ? (table === 'fuel' ? 'fuel map' : 'spark map') : photo?.what === 'part' ? photo.name : photo?.what === 'engine' || (!photo && mode === 'engine' && !imported) ? 'engine' : ''
+  busy.textContent = 'Taking the picture'; busy.hidden = false; busy.classList.add('light')
+  let still: HTMLCanvasElement | null = null
+  const rest = () => new Promise<void>((r) => setTimeout(r, 0))
+  try {
+    await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)))
+    let c: HTMLCanvasElement
+    if (mode === 'dyno') { c = document.createElement('canvas'); c.width = W; c.height = H; drawDyno(c) }
+    else {
+      if (!map) view.arrive()
+      if (view.stage.now && !map) view.stage.aim(view.camera, view.controls.target, !!seat)
+      // what was on screen stays there while the picture is drawn
+      view.renderer.render(map ? maps.scene : view.scene, cam); still = h('canvas', { class: 'still' }); still.width = canvas.width; still.height = canvas.height; still.getContext('2d').drawImage(canvas, 0, 0); canvas.after(still)
+      if (quick && sel) { view.selected = null; view.mark(null); view.refresh() }
+      const clear = !map && view.stage.now === 'clear'
+      c = await view.shoot(W, H, box, map ? maps.scene : view.scene, cam, async (k) => { busy.textContent = `Taking the picture, ${Math.round(k * 100)}%`; await rest() })
+      if (!clear && pref.kind !== 'png') { const g = c.getContext('2d'); g.globalCompositeOperation = 'destination-over'; g.fillStyle = '#000'; g.fillRect(0, 0, W, H) }
+    }
+    busy.textContent = `Saving as ${pref.kind.toUpperCase()}`; await rest()
+    const b = await encode(c, pref.kind); c.width = c.height = 1 // gives the memory back right away
+    toast(`Saved to ${await save([build.name, name].filter(Boolean).join(' ').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '') + '.' + FILES[pref.kind].ending, FILES[pref.kind].mime, b)}. ${W} × ${H} pixels.`)
+  } catch (e) { console.warn(e); toast(e instanceof Error && /[a-z]\.$/.test(e.message) ? e.message : 'This picture is too big for this device. Choose a smaller size.') }
+  if (view.selected !== sel) { view.selected = sel; view.refresh() }
+  still?.remove(); view.dirty = true; maps.dirty = true; busy.classList.remove('light'); busy.hidden = true; busy.textContent = 'Building 3D model'; draw()
+}
+
 // ---- files screen
 async function doExport(kind: 'glb' | 'stl' | 'obj') {
   busy.textContent = 'Exporting'; busy.hidden = false
@@ -622,6 +713,8 @@ async function doExport(kind: 'glb' | 'stl' | 'obj') {
   busy.hidden = true; busy.textContent = 'Building 3D model'
 }
 async function openFile(f: File) {
+  if (view.held) return
+  endPhoto()
   if (/\.json$/i.test(f.name)) {
     try {
       const j = JSON.parse(await f.text())
@@ -692,23 +785,24 @@ rev.addEventListener('contextmenu', (e) => e.preventDefault())
 const typing = () => /INPUT|SELECT/.test(document.activeElement?.tagName ?? '')
 addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); return e.shiftKey ? step(redo, undo) : step(undo, redo) }
-  if (typing() || e.ctrlKey || e.metaKey || e.altKey) return
+  if (typing() || e.ctrlKey || e.metaKey || e.altKey || view.held) return
   if (/^[1-6]$/.test(e.key)) go(MODES[+e.key - 1][0])
   if (e.key === 's' && !e.repeat) toggleEngine()
   if (e.key === 'r' && !e.repeat && engineOn) press(1)
-  if (e.key === 'Escape') { if (tracing) { endTrace(); draw() } else if (view.selected) select(null); else if (seat) { sit(null); draw() } }
-  if (e.key === 'i' && !tracing && (mode === 'car' || mode === 'tune' || mode === 'files')) { sit(seat ? null : 'driver'); draw() }
+  if (e.key === 'p' && !tracing && !photo && mode !== 'map' && mode !== 'dyno') startPhoto()
+  if (e.key === 'Escape') { if (photo) closePhoto(); else if (tracing) { endTrace(); draw() } else if (view.selected) select(null); else if (seat) { sit(null); draw() } }
+  if (e.key === 'i' && !tracing && !photo && (mode === 'car' || mode === 'tune' || mode === 'files')) { sit(seat ? null : 'driver'); draw() }
 })
 addEventListener('keyup', (e) => e.key === 'r' && press(0))
 document.addEventListener('visibilitychange', () => { if (document.hidden && engineOn) toggleEngine(), sound.set(0, 0, 0) })
 /** Android back button: step out one level, and tell the app when there is nothing left to close. */
-;(window as any).boostBack = () => { if (tracing) { endTrace(); draw(); return true } if (view.selected) { select(null); return true } if (seat) { sit(null); draw(); return true } if (mode !== 'car') { go('car'); return true } return false }
+;(window as any).boostBack = () => { if (view.held) return true; if (photo) { closePhoto(); return true } if (tracing) { endTrace(); draw(); return true } if (view.selected) { select(null); return true } if (seat) { sit(null); draw(); return true } if (mode !== 'car') { go('car'); return true } return false }
 
 // a tap selects, a drag turns
 let down: [number, number, number] | null = null
 canvas.addEventListener('pointerdown', (e) => { down = e.isPrimary ? [e.clientX, e.clientY, e.timeStamp] : null })
 canvas.addEventListener('pointerup', (e) => {
-  if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return
+  if (!down || photo || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return
   if (mode === 'map') { const c = maps.pick(e.clientX, e.clientY); if (c) { cell = c; showMap(); draw() } return }
   if (mode === 'files') go('car')
   const was = view.selected, p = view.pick(e.clientX, e.clientY)
@@ -718,14 +812,15 @@ canvas.addEventListener('pointerup', (e) => {
 stage.addEventListener('dragover', (e) => e.preventDefault())
 stage.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) openFile(f) })
 
-const resize = () => { view.resize(); if (tracing) trace.draw(); if (mode === 'map') maps.frameUp(stage.clientWidth / Math.max(1, stage.clientHeight)); if (mode === 'dyno') drawDyno() }
+const resize = () => { if (view.held) return; view.resize(); placeFrame(); if (tracing) trace.draw(); if (mode === 'map') maps.frameUp(stage.clientWidth / Math.max(1, stage.clientHeight)); if (mode === 'dyno') drawDyno() }
 new ResizeObserver(resize).observe(stage)
 
 let last = performance.now(), calloutKey = '', slow = 0
 function loop(now: number) {
+  if (view.held) { last = now; requestAnimationFrame(loop); return } // nothing may move while a picture is being drawn
   const raw = (now - last) / 1000, dt = Math.min(0.05, raw); last = now
   // a phone that cannot keep up loses the floor reflection first
-  if (view.rich && richPref === null && busy.hidden && !canvas.hidden) { slow = view.dirty && raw > 0.055 && raw < 1 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 25) { view.rich = false; view.refresh(); if (mode === 'car') draw() } }
+  if (view.rich && richPref === null && busy.hidden && !canvas.hidden) { slow = view.dirty && raw > 0.055 && raw < 1 ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 25) { view.rich = false; view.refresh(); view.stage.finish(false, false); if (mode === 'car') draw() } }
   if (wantSelect && busy.hidden) { const p = view.parts.find((x) => x.id === wantSelect); wantSelect = null; if (p) { select(p); zoomTo(p) } }
   const t = build.tune
   if (sweep) {
@@ -771,4 +866,4 @@ function label() {
 void sprint; void knockLimit; void FUELS
 view.resize(); simulate(); rebuild(); go('car', true)
 requestAnimationFrame(loop)
-;(window as any).boostline = { view, maps, get build() { return build }, get rpm() { return rpm }, openFile, trace, reload: () => apply("shape") }
+;(window as any).boostline = { view, maps, pref, get build() { return build }, get rpm() { return rpm }, openFile, trace, reload: () => apply("shape") }

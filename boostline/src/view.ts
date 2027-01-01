@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { Kit, Mat, Part, SYSTEMS, Sys } from './kit'
+import { SUN } from './sets'
+import { Backdrop, Stage } from './stage'
 
 export type Shade = 'paint' | 'mesh' | 'wire' | 'xray'
 interface Def { color: number; metal: number; rough: number; coat?: number; alpha?: number; glow?: number }
@@ -55,7 +57,20 @@ export class View {
   lineColor = 0x6dff8d
   dirty = true
   parts: Part[] = []
+  /** Line width in pictures, so wireframes look the same at any size. */
+  private thick = { value: 1 }
   private cache = new Map<string, THREE.Material>()
+  private key = new THREE.DirectionalLight(0xfff4e6, 2.1)
+  private home: THREE.Texture
+  /** Rooms for pictures. `null` is the app's own dark floor. */
+  stage: Stage
+  private look2: ReturnType<Stage['open']> | null = null
+  /** True while a picture is being drawn piece by piece. */
+  held = false
+  /** Pictures are drawn this many times larger and then shrunk, for smooth edges. */
+  sharp = 2
+  /** Largest piece drawn at once, in pixels. */
+  piece = 2048
   private floor: THREE.Mesh
   private glow: THREE.Mesh
   private fly: { t: number; from: THREE.Vector3[]; to: THREE.Vector3[] } | null = null
@@ -68,20 +83,21 @@ export class View {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.12
     this.scene.background = this.black
-    this.scene.environment = this.studio()
-    const key = new THREE.DirectionalLight(0xfff4e6, 2.1)
+    this.scene.environment = this.home = this.studio()
+    const key = this.key
     key.position.set(2.2, 6, 3.4)
     key.castShadow = true
     key.shadow.mapSize.set(2048, 2048)
     Object.assign(key.shadow.camera, { left: -3.2, right: 3.2, top: 3.2, bottom: -3.2, near: 1, far: 12 })
     key.shadow.bias = -0.0006; key.shadow.normalBias = 0.012; key.shadow.radius = 3
-    this.scene.add(key, this.root)
+    this.stage = new Stage(this.renderer)
+    this.scene.add(key, key.target, this.root, this.stage.group)
     this.floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false,
-      uniforms: { uColor: { value: new THREE.Color(0x2f6f7a) }, uAmt: { value: 0.5 } },
+      uniforms: { uColor: { value: new THREE.Color(0x2f6f7a) }, uAmt: { value: 0.5 }, uThick: this.thick },
       vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }',
-      fragmentShader: `varying vec3 w; uniform vec3 uColor; uniform float uAmt;
-        float g(float s){ vec2 c=w.xz/s; vec2 f=fwidth(c); vec2 a=abs(fract(c-.5)-.5)/f; float l=1.-min(min(a.x,a.y),1.); return l*(1.-smoothstep(.2,.6,max(f.x,f.y))); }
+      fragmentShader: `varying vec3 w; uniform vec3 uColor; uniform float uAmt,uThick;
+        float g(float s){ vec2 c=w.xz/s; vec2 f=fwidth(c)*uThick; vec2 a=abs(fract(c-.5)-.5)/f; float l=1.-min(min(a.x,a.y),1.); return l*(1.-smoothstep(.2,.6,max(f.x,f.y))); }
         void main(){ float d=length(w.xz); float k=max(g(1.)*.9,g(.25)*.28); gl_FragColor=vec4(uColor,k*uAmt*(1.-smoothstep(2.5,8.5,d))); }`,
     }))
     this.floor.renderOrder = -2
@@ -188,9 +204,9 @@ export class View {
     }
     if (sel) { line = 0xffe600; amt = Math.max(amt, 0.85); if (this.shade !== 'mesh' && !ghost) { m.emissive = new THREE.Color(0xffd000); m.emissiveIntensity = 0.12 } if (this.shade === 'mesh') { fill = 0xffe600; line = 0x000000 } if (ghost) alpha = 0.16 }
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uLine: { value: new THREE.Color(line) }, uAmt: { value: amt }, uFill: { value: new THREE.Color(fill) }, uFillAmt: { value: fillAmt }, uAlpha: { value: alpha }, uGhost: { value: ghost ? 1 : 0 }, uKind: { value: kind }, uLined: { value: lined } })
+      Object.assign(s.uniforms, this.stage.sun, { uThick: this.thick }, { uLine: { value: new THREE.Color(line) }, uAmt: { value: amt }, uFill: { value: new THREE.Color(fill) }, uFillAmt: { value: fillAmt }, uAlpha: { value: alpha }, uGhost: { value: ghost ? 1 : 0 }, uKind: { value: kind }, uLined: { value: lined } })
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm;').replace('#include <begin_vertex>', '#include <begin_vertex>\nint k3=gl_VertexID%3; vBary=vec3(float(k3==0),float(k3==1),float(k3==2)); vObj=position; vONrm=normal; vWld=(modelMatrix*vec4(position,1.)).xyz;')
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm; uniform vec3 uLine,uFill; uniform float uAmt,uFillAmt,uAlpha,uGhost,uKind,uLined;\nfloat hash3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }')
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBary,vObj,vWld,vONrm; uniform vec3 uLine,uFill; uniform float uAmt,uFillAmt,uAlpha,uGhost,uKind,uLined,uThick;\n' + SUN + '\nfloat hash3(vec3 p){ return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453); }')
         .replace('#include <color_fragment>', `#include <color_fragment>
 if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
           else if(uKind>.5&&uKind<1.5){ vec3 n=abs(vONrm); vec2 q=(n.y>.6?vObj.xz:n.x>.6?vObj.zy:vObj.xy)/.0055; vec2 c=floor(q); float t=mod(c.x+c.y,4.); float a=t<2.?1.:0.; vec2 f=fract(q); float r=a>.5?f.y:f.x; float w=(a>.5?.085:.02)*(.55+.9*sin(r*3.1416)); float far=smoothstep(.35,1.1,max(fwidth(q.x),fwidth(q.y))); diffuseColor.rgb=vec3(mix(w,.05,far)); }
@@ -200,9 +216,10 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           if(uFillAmt>.5&&uFillAmt<1.5){ metalnessFactor=0.; roughnessFactor=.75; }
           bool trim=false; if(uLined>.5&&uFillAmt<.5){ vec3 q=(gl_FrontFacing?1.:-1.)*vONrm; trim=uLined<1.5?q.y<-.25:uLined<2.5?q.z*sign(vObj.z)<-.2:q.x>.3; if(trim){ diffuseColor.rgb=vec3(.017,.018,.021); metalnessFactor=0.; roughnessFactor=.92; } }`)
+        .replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunAt( vWld );'))
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\nif(uGhost<.5){ float ao=mix(.3,1.,smoothstep(.04,.6,vWld.y)); float dn=mix(1.,.45,clamp(-vONrm.y,0.,1.)); reflectedLight.indirectDiffuse*=ao*dn; reflectedLight.indirectSpecular*=mix(.45,1.,ao)*mix(1.,.6,clamp(-vONrm.y,0.,1.)); }')
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-          vec3 fw=max(fwidth(vBary),vec3(1e-5)); vec3 ed=smoothstep(fw*.35,fw*1.35,vBary); float ln=1.-min(min(ed.x,ed.y),ed.z);
+          vec3 fw=max(fwidth(vBary),vec3(1e-5))*uThick; vec3 ed=smoothstep(fw*.35,fw*1.35,vBary); float ln=1.-min(min(ed.x,ed.y),ed.z);
           float dense=max(max(fw.x,fw.y),fw.z); ln*=1.-.8*smoothstep(.22,.8,dense);
           if(uFillAmt>1.5) gl_FragColor.rgb=uFill*mix(1.,uAlpha*0.+1.,uGhost);
           gl_FragColor.rgb=mix(gl_FragColor.rgb,uLine,ln*uAmt);
@@ -266,9 +283,10 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     }
     const lines = this.shade !== 'paint'
     ;(this.floor.material as any).uniforms.uAmt.value = lines ? 0.28 : 0.45
-    this.glow.visible = !this.isolate && this.explode < 0.02 && this.shade === 'paint' && !this.spot && !this.spot
+    this.floor.visible = !this.stage.now
+    this.glow.visible = !this.stage.now && !this.isolate && this.explode < 0.02 && this.shade === 'paint' && !this.spot && !this.spot
     ;(this.glow.material as any).uniforms.uColor.value.set(this.colors.glow)
-    this.mirror.visible = this.rich && this.shade === 'paint' && !this.spot
+    this.mirror.visible = !this.stage.now && this.rich && this.shade === 'paint' && !this.spot
     this.backdrop()
     this.renderer.shadowMap.needsUpdate = true
     this.dirty = true
@@ -343,6 +361,10 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     this.seated = null; this.fly = null; this.fit(); c.enableZoom = c.enablePan = true; c.minDistance = 0.15; c.minPolarAngle = 0; c.maxPolarAngle = Math.PI; c.rotateSpeed = 1
     this.backdrop()
   }
+  /** Puts the camera exactly where it was before. */
+  put(pos: THREE.Vector3, target: THREE.Vector3) { this.fly = null; for (let i = 0; i < 2; i++) { this.controls.target.copy(target); this.camera.position.copy(pos); this.arrive() } this.dirty = true }
+  /** Ends a camera move at once, so a picture never catches it half-way. */
+  arrive() { if (this.fly) this.land(); if (this.camera.fov !== this.lens) { this.camera.fov = this.lens; this.camera.updateProjectionMatrix() } for (let i = 0; i < 90; i++) this.controls.update(0.05); this.camera.updateMatrixWorld() }
   private land() { const f = this.fly; if (f) { this.camera.position.copy(f.to[0]); this.controls.target.copy(f.to[1]); this.fly = null; this.camera.fov = this.lens; this.camera.updateProjectionMatrix(); this.controls.update() } this.dirty = true }
   private zoomSeat(k: number) { this.zoom = Math.min(1.25, Math.max(0.3, this.zoom * k)); this.fit(); this.dirty = true }
   private lens = 34
@@ -378,12 +400,70 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     return this.hall
   }
   private backdrop() {
-    const on = !!this.seated && this.shade === 'paint'
+    const s = this.look2, on = !s && !!this.seated && this.shade === 'paint', k = this.key
+    this.scene.environment = s?.env ?? this.home
+    k.color.set(s?.color ?? 0xfff4e6); k.intensity = s?.power ?? 2.1
+    const c = s ? this.stage.box.getCenter(new THREE.Vector3()).setY(this.stage.group.position.y) : new THREE.Vector3()
+    k.target.position.copy(c); k.position.set(...((s?.key ?? [2.2, 6, 3.4]) as [number, number, number])); if (s) k.position.normalize().multiplyScalar(7).add(c)
+    k.target.updateMatrixWorld()
+    if (s) { this.scene.background = s.back; this.scene.backgroundIntensity = 1; this.renderer.toneMappingExposure = s.expose * (this.seated ? 1.35 : 1); this.renderer.setClearAlpha(0); return }
     this.scene.background = on ? this.showroom() : this.black
     this.scene.backgroundIntensity = on ? 2.6 : 1
     this.renderer.toneMappingExposure = on ? 1.5 : 1.12
   }
   private black = new THREE.Color(0x000000)
+  /** Puts a backdrop for pictures around what is on show, or takes it away again. Call it again after the model has changed. */
+  dress(b: Backdrop | null, whole = true) {
+    if (b) {
+      this.look2 = this.stage.open(b, this.parts, this.rich)
+      if (b === 'design') this.stage.draw(this.scene, this.parts, (mesh) => { const old = this.shade; this.shade = mesh ? 'mesh' : 'paint'; this.refresh(); return () => { this.shade = old; this.refresh() } }, whole)
+    } else { this.look2 = null; this.stage.close() }
+    this.refresh()
+  }
+  /** Moves the camera so everything on show fits inside a frame with this shape, seen from the given side. */
+  frameUp(dir: number[] | null, aspect: number, now = false) {
+    const b = this.stage.box, c = b.getCenter(new THREE.Vector3()), d = dir ? new THREE.Vector3(...(dir as [number, number, number])).normalize() : this.camera.position.clone().sub(this.controls.target).normalize()
+    const right = new THREE.Vector3(0, 1, 0).cross(d).normalize(), up = d.clone().cross(right), t = Math.tan((34 * Math.PI) / 360), shown = Math.min(aspect, this.camera.aspect), ty = (t * shown) / aspect, tx = t * shown
+    let far = 0.2, lo = [0, 0], hi = [0, 0]
+    const P = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(c))
+    for (let k = 0; k < 3; k++) { // a few rounds: how far away, then what is the middle from there
+      far = 0.2; for (const p of P) far = Math.max(far, p.dot(d) + Math.abs(p.dot(right)) / (tx * 0.84), p.dot(d) + Math.abs(p.dot(up)) / (ty * 0.8))
+      lo = [9, 9]; hi = [-9, -9]; for (const p of P) { const z = far - p.dot(d); [p.dot(right) / z, p.dot(up) / z].forEach((v, i) => { lo[i] = Math.min(lo[i], v); hi[i] = Math.max(hi[i], v) }) }
+      const move = right.clone().multiplyScalar(((lo[0] + hi[0]) / 2) * far).addScaledVector(up, ((lo[1] + hi[1]) / 2) * far); c.add(move); for (const p of P) p.sub(move)
+    }
+    const to = [c.clone().addScaledVector(d, far), c]
+    if (now) { this.fly = null; this.camera.position.copy(to[0]); this.controls.target.copy(to[1]); this.controls.update() } else this.fly = { t: 0, from: [this.camera.position.clone(), this.controls.target.clone()], to }
+    this.dirty = true
+  }
+  /** Draws a picture of any size from what the camera sees inside `frame` (in screen pixels), piece by piece so it also works on small graphics chips. */
+  async shoot(W: number, H: number, frame: { x: number; y: number; w: number; h: number }, scene: THREE.Scene = this.scene, camera: THREE.PerspectiveCamera = this.camera, step: (done: number) => Promise<void> = async () => {}) {
+    const r = this.renderer, out = document.createElement('canvas'), g = out.getContext('2d'), own = scene === this.scene
+    out.width = W; out.height = H
+    if (!g) throw new Error('This picture is too big for this device. Choose a smaller size.')
+    const cw = this.canvas.parentElement.clientWidth, ch = this.canvas.parentElement.clientHeight, most = Math.min(this.piece, r.capabilities.maxTextureSize), fine = this.sharp, rim = 0.04
+    const nx = Math.ceil((W * fine * (1 + 2 * rim)) / most), ny = Math.ceil((H * fine * (1 + 2 * rim)) / most), tw = Math.round((W * fine * (1 + 2 * rim)) / nx), th = Math.round((H * fine * (1 + 2 * rim)) / ny)
+    this.held = true
+    try {
+      r.setPixelRatio(1); r.setSize(tw, th, false)
+      this.thick.value = this.stage.sun.uThick.value = (H * fine) / (frame.h * Math.min(devicePixelRatio, 2))
+      if (own) this.stage.finish(true, this.rich)
+      if (own && this.stage.now) this.stage.sharpen(Math.min(1280, tw), Math.min(1280, th), (frame.h * (1 + 2 * rim)) / ny / ch)
+      g.imageSmoothingQuality = 'high'
+      for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+        // each piece is drawn a little larger than needed, so soft reflections match at the seams
+        const w = frame.w / nx, h = frame.h / ny, a = (w * (1 + 2 * rim) - w) / 2, b = (h * (1 + 2 * rim) - h) / 2
+        camera.setViewOffset(cw, ch, frame.x + i * w - a, frame.y + j * h - b, w + 2 * a, h + 2 * b)
+        r.render(scene, camera)
+        const x0 = Math.round((i * W) / nx), x1 = Math.round(((i + 1) * W) / nx), y0 = Math.round((j * H) / ny), y1 = Math.round(((j + 1) * H) / ny), fx = tw / (w + 2 * a), fy = th / (h + 2 * b)
+        g.drawImage(this.canvas, a * fx + ((x0 * frame.w) / W - i * w) * fx, b * fy + ((y0 * frame.h) / H - j * h) * fy, (((x1 - x0) * frame.w) / W) * fx, (((y1 - y0) * frame.h) / H) * fy, x0, y0, x1 - x0, y1 - y0)
+        await step((j * nx + i + 1) / (nx * ny))
+      }
+    } finally {
+      if (own) this.stage.finish(false, this.rich)
+      camera.clearViewOffset(); this.thick.value = this.stage.sun.uThick.value = 1; this.stage.calm(); this.held = false; this.resize()
+    }
+    return out
+  }
 
   look(pos: number[], target: number[], now = false) {
     const to = [new THREE.Vector3(...(pos as [number, number, number])), new THREE.Vector3(...(target as [number, number, number]))]
@@ -423,6 +503,7 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
     return { tri, verts: tri * 3, parts, mats: mats.size }
   }
   resize() {
+    if (this.held) return
     const p = this.canvas.parentElement, w = Math.max(1, p.clientWidth), h = Math.max(1, p.clientHeight)
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.setSize(w, h, false)
@@ -442,9 +523,11 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
       this.dirty = true
     }
     if (Math.abs(this.camera.fov - this.lens) > 0.01) { this.camera.fov += (this.lens - this.camera.fov) * (1 - Math.exp(-dt * 7)); this.camera.updateProjectionMatrix(); this.dirty = true }
+    if (this.held) return
     this.controls.update(dt)
     if (!this.dirty) return
     this.dirty = false
+    if (this.stage.now) this.stage.aim(this.camera, this.controls.target, !!this.seated)
     this.renderer.render(this.scene, this.camera)
   }
 }

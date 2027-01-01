@@ -1,5 +1,5 @@
-// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|cars|inside|all] [screenshot folder]
-// The six sections do not depend on each other and can run at the same time.
+// Drives the built app like a person would. Needs Playwright: node tests/browser.cjs [layout|parts|tuning|files|cars|inside|picture|all] [screenshot folder]
+// The seven sections do not depend on each other and can run at the same time.
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const fs = require('node:fs'), path = require('node:path')
@@ -164,6 +164,35 @@ const url = 'file://' + path.resolve(__dirname, '../dist/index.html')
     await p.key('Dyno'); await p.key('Car'); await still(); assert.ok((await g()).seated, 'still in the seat after a look at the dyno')
     await p.key('Engine'); await still(); assert.equal((await g()).seated, false, 'the engine is looked at from outside'); await p.key('Car'); await still()
     await p.button('Sit inside').click(); await still(); await p.button('Outside').click(); await still(); const o = await g(); assert.ok(!o.seated && o.far > 2 && Math.abs(o.fov - out0.fov) < 0.1, 'and back out')
+    await p.context().close()
+  }))
+  if (want('picture')) await Promise.all([['picture-pc', 940, 580, false], ['picture-phone', 390, 844, true]].map(async ([name, w, h, touch]) => {
+    const p = await open(name, w, h, touch), view = (f) => p.evaluate(f)
+    await view(() => { boostline.view.sharp = 1; boostline.view.stage.fine = 1; boostline.view.piece = 900; boostline.view.rich = false }) // quicker, and drawn in several pieces
+    const take = async (label) => { const d = p.waitForEvent('download'); await p.button(label).click(); const f = await d, b = fs.readFileSync(await f.path()); await p.ready(); if (out) fs.writeFileSync(path.join(out, `${name}-${f.suggestedFilename()}`), b); return [f.suggestedFilename(), b] }
+    /** Opens a picture and reads its size, the share of see-through points, and how much its colours vary. */
+    const look = (b, type) => p.evaluate(async ([s, type]) => { const u = Uint8Array.from(atob(s), (c) => c.charCodeAt(0)), i = await createImageBitmap(new Blob([u], { type })), c = new OffscreenCanvas(200, Math.round((200 * i.height) / i.width)), g = c.getContext('2d'); g.drawImage(i, 0, 0, c.width, c.height); const d = g.getImageData(0, 0, c.width, c.height).data; let clear = 0, set = new Set(); for (let k = 0; k < d.length; k += 4) { if (!d[k + 3]) clear++; set.add((d[k] >> 4) * 256 + (d[k + 1] >> 4) * 16 + (d[k + 2] >> 4)) } return { w: i.width, h: i.height, clear: clear / (d.length / 4), colours: set.size, corner: [...d.slice(0, 4)] } }, [b.toString('base64'), type])
+    const before = await view(() => boostline.view.camera.position.toArray())
+    // the picture screen: a backdrop, a shape, a size and a file type
+    await p.button('Photo studio').click(); await p.ready(); await p.fits('photo'); await p.button('Full HD').click(); await p.shot('studio')
+    assert.equal(await view(() => boostline.view.stage.now), 'studio')
+    await p.button(touch ? '9:16' : '16:9').click(); await p.button('JPEG').click()
+    const [jn, jb] = await take('Save picture'), j = await look(jb, 'image/jpeg'); assert.match(jn, /\.jpg$/); assert.deepEqual([j.w, j.h], touch ? [1080, 1920] : [1920, 1080]); assert.ok(j.colours > 40, `a drawn picture: ${j.colours} colours`)
+    await view(() => { boostline.pref.size = 640 }) // smaller from here on, only to save time
+    // cut out: the model alone, on nothing
+    await p.button('Cut out').click(); await p.ready(); assert.equal(await p.button('PNG').getAttribute('aria-pressed'), 'true', 'only PNG can be see-through')
+    const [pn, pb] = await take('Save picture'), c = await look(pb, 'image/png'); assert.match(pn, /\.png$/); assert.ok(c.clear > 0.3 && c.clear < 0.95 && c.corner[3] === 0, `see-through around the model: ${c.clear}`)
+    // HEIF: choosing it puts a background back; the file says it is one and has the right size
+    await p.button('HEIF').click(); await p.ready(); assert.equal(await view(() => boostline.view.stage.now), 'white')
+    const [hn, hb] = await take('Save picture'); assert.match(hn, /\.heic$/); assert.equal(hb.toString('latin1', 4, 12), 'ftypheic'); const at = hb.indexOf('ispe'); assert.deepEqual([hb.readUInt32BE(at + 8), hb.readUInt32BE(at + 12)], touch ? [360, 640] : [640, 360])
+    if (!touch) { await p.button('Garage').click(); await p.ready(); await p.shot('garage'); await p.button('Design studio').click(); await p.ready(); await p.shot('design') }
+    // only the engine, and back to the app as it was
+    await p.button('Engine').first().click(); await p.ready(); assert.ok(await view(() => boostline.view.parts.filter((q) => q.group.visible).every((q) => q.sys !== 'body'))); await p.shot('engine')
+    await p.button('Done').click(); assert.deepEqual(await view(() => [boostline.view.stage.now, boostline.view.parts.some((q) => q.group.visible && q.sys === 'body'), boostline.view.floor.visible]), [null, true, true])
+    assert.ok((await view(() => boostline.view.camera.position.toArray())).every((v, i) => Math.abs(v - before[i]) < 0.05), `the camera goes back to ${before}`)
+    // screenshots: what is on show, without buttons, on every screen that shows something
+    await p.button('PNG').count().then((n) => assert.equal(n, 0)); const [sn, sb] = await take('Screenshot'); assert.match(sn, /\.heic$/, 'the last file type is kept'); assert.ok(sb.length > 5000)
+    await p.key('Map'); assert.match((await take('Screenshot'))[0], /fuel-map\.heic$/); await p.key('Dyno'); assert.match((await take('Screenshot of the graph'))[0], /dyno\.heic$/)
     await p.context().close()
   }))
   assert.deepEqual(errors, [])

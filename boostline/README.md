@@ -10,9 +10,28 @@ A 3D car and engine builder that looks like an old in-dash tuning screen. One of
 - **Dyno**: power and torque curves, 0 to 100, quarter mile, and warnings when a setup would break the engine.
 - **Files**: save builds, add your own shapes, open `.glb`, `.obj` and `.stl` models, export `.glb`, `.obj` and `.stl`.
 
-Keys on PC: 1 to 6 change screen, I sits inside the car, S starts the engine, hold R to rev, Ctrl+Z undoes, F11 is full screen.
+Keys on PC: 1 to 6 change screen, I sits inside the car, P opens the photo studio, S starts the engine, hold R to rev, Ctrl+Z undoes, F11 is full screen.
 
 The power figures are estimates for comparing builds, not tuning advice for a real car.
+
+## Pictures
+
+**Screenshot** saves what is on this screen without buttons or labels: the car, the engine, a single part, the map or the dyno graph.
+
+**Photo studio** (key P) puts the model in front of a backdrop first. Choose the whole car, only the engine, or the part you had selected; a photo studio, a garage,
+a design studio, white, black, or cut out; the side to look from; the shape (16:9, 1:1, 4:5, 9:16) and the size (Full HD, 4K, 8K).
+
+| File type | Good for |
+| --- | --- |
+| PNG | every pixel exactly as drawn, and cut-out pictures with a see-through background |
+| JPEG | opens everywhere, small |
+| HEIF (`.heic`) | as good as JPEG here, used by newer phones; Windows may ask for its HEIF extension |
+
+On Android, pictures go to the gallery (Pictures/Boostline). On Windows and in a browser they are saved like any download.
+
+The three rooms are real 3D rooms (`src/sets.ts`), so they also light the car and show up in its paint. Their light is worked out once when a room opens;
+`src/stage.ts` puts the model in and draws its soft shadow. Large pictures are drawn in pieces at twice the size and then shrunk, so they also work on small graphics
+chips. HEIF is written by an encoder that comes with the app, see [`vendor/heif`](vendor/heif).
 
 ## Car files
 
@@ -64,7 +83,7 @@ and the yellow factory trim of [this one](https://www.pexels.com/photo/yellow-la
     npm install
     npm run build        # dist/index.html, the whole app in one file
     npm test             # engine, tuning and geometry checks
-    node tests/browser.cjs all        # end-to-end checks (needs Playwright); or one of layout, parts, tuning, files, cars, inside
+    node tests/browser.cjs all        # end-to-end checks (needs Playwright); or one of layout, parts, tuning, files, cars, inside, picture
 
 **Android** (10 or later, no internet permission):
 
@@ -81,4 +100,5 @@ The app icon comes from `art/icon.jpg`; after changing it run `python3 art/icons
 ## Layout
 
 `src/engine.ts`, `src/chassis.ts` and `src/body.ts` build the geometry from settings and a car file (`src/shape.ts`). `src/trace.ts` is the photo tracing screen. `src/layouts.ts` holds firing orders and piston
-motion, `src/sim.ts` the power model, `src/view.ts` the renderer, `src/main.ts` the screens.
+motion, `src/sim.ts` the power model, `src/view.ts` the renderer, `src/sets.ts` and `src/stage.ts` the photo rooms,
+`src/picture.ts` picture sizes and file types, `src/main.ts` the screens.
