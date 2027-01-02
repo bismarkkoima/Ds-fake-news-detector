@@ -1,0 +1,44 @@
+{
+  "name": "boostline-desktop",
+  "productName": "Boostline",
+  "version": "1.8.0",
+  "description": "3D car and engine builder",
+  "author": "Bismark Koima",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "exe": "electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "com.bismarkkoima.boostline",
+    "directories": {
+      "output": "../dist/desktop"
+    },
+    "files": [
+      "main.cjs",
+      "bridge.cjs",
+      {
+        "from": "../dist",
+        "to": "web",
+        "filter": [
+          "index.html"
+        ]
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "compression": "maximum",
+    "win": {
+      "icon": "icon.ico"
+    },
+    "portable": {
+      "artifactName": "Boostline.exe"
+    }
+  },
+  "devDependencies": {
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0"
+  }
+}

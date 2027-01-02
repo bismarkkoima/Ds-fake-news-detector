@@ -1,0 +1,22 @@
+{
+  "name": "boostline",
+  "private": true,
+  "version": "1.8.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node build.mjs --test && node --test dist/tests/*.mjs"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@fontsource/barlow-semi-condensed": "^6.0.2",
+    "@fontsource/michroma": "^6.0.2",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}
