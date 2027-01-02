@@ -158,6 +158,21 @@ test('the Crown and the RAV4 have their listed size, their own wheels and their 
     b.chassis.drive = 'left'; const l = make(b, car); assert.ok(w('steering-wheel', l).mid < -0.3 && w('gauges', l).mid < -0.3 && w('pedals', l).mid < -0.1, name + ' can be switched to the left')
   }
 })
+test('the Land Cruiser 300 has its listed length and width, seven seats and a boot floor nothing pokes through', () => {
+  const car = files.find((c) => c.name.startsWith('Toyota Land Cruiser 300')), b = buildFor(car), c = make(b, car, 1), e = extent(c), at = (id: string, k = c) => { const x = extent(k, new RegExp(`^(${id})$`)); return { ...x, mid: (x.lo[2] + x.hi[2]) / 2 } }
+  near(e.long, 4.985, 0.05, 'length'); near(e.wide, 1.98, 0.05, 'width'); near(e.tall, 1.875, 0.045, 'height') // as it stands in the photos; Toyota lists 1.925 m
+  assert.equal(car.seats, 7); assert.equal(b.chassis.style, 'own'); near((at('wheel-fr').hi[1] - at('wheel-fr').lo[1]) / 2, 0.392, 0.008, 'tyre')
+  assert.deepEqual(check(b.tune, autoTune(b.tune)), [], 'its engine is safe as delivered')
+  const p = peak(b.tune), s = sprint(b.tune, autoTune(b.tune)); assert.ok(p > 395 && p < 430, `power ${p}`); assert.ok(s.to100 > 4.8 && s.to100 < 6.9, `0-100 ${s.to100}`)
+  const ids = new Set(c.kit.parts.map((q) => q.id)); for (const id of ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 'pedals', 'seat-r', 'seat-l', 'seat-rear', 'extra-third-row-seats', 'extra-carpet', 'extra-boot-trim', 'extra-roof-lining', 'extra-pillar-trim', 'extra-spare-wheel']) assert.ok(ids.has(id), id)
+  const used = new Set(c.kit.parts.flatMap((q) => q.meshes.map((m) => m.userData.mat))); for (const m of ['wood', 'sand', 'perf']) assert.ok(used.has(m), `${m} is read`)
+  const body = at('roof|door-r|door-l'), cabin = at('dash|seat-.|seat-rear|extra-(third-row-seats|carpet|boot-trim|roof-lining|pillar-trim|overhead-console)'); for (const i of [1, 2]) assert.ok(cabin.lo[i] > body.lo[i] - 0.01 && cabin.hi[i] < body.hi[i] + 0.01, `the cabin stays inside the body: ${cabin.lo} ${cabin.hi} in ${body.lo} ${body.hi}`)
+  const top = (k: any) => Math.max(...k.kit.parts.filter((q: any) => /^(chassis|harness|coilover-r.)$/.test(q.id)).flatMap((q: any) => { q.group.updateWorldMatrix(true, true); return q.meshes.flatMap((m: any) => { const a = m.geometry.attributes.position, v = m.position.clone(), o: number[] = [0]; for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(m.matrixWorld); if (v.x < -1) o.push(v.y) } return [o.reduce((x, y) => Math.max(x, y), 0)] }) }))
+  assert.ok(top(c) < car.deck, `springs, wires and floor pan stay under the boot floor: ${top(c)}`); assert.ok(top(make(b, { ...car, deck: 0 })) > car.deck + 0.03, 'and would not without its height in the file')
+  const keys = (k: any, id: string) => k.kit.parts.find((q: any) => q.id === id).meshes.find((q: any) => q.userData.mat === 'blue').geometry.attributes.position.count
+  const [mine, yours] = [keys(c, 'door-r'), keys(c, 'door-l')]; assert.ok(mine > 2 * yours && yours > 0, `the driver has all window keys, the passenger one: ${mine} ${yours}`)
+  assert.ok(at('steering-wheel').mid > 0.3, 'right-hand drive'); b.chassis.drive = 'left'; const l = make(b, car); assert.deepEqual([keys(l, 'door-l'), keys(l, 'door-r')], [mine, yours], 'the window keys move with the steering wheel'); assert.ok(at('steering-wheel', l).mid < -0.3 && at('gauges', l).mid < -0.3 && at('pedals', l).mid < -0.1, 'and it can be switched to the left')
+})
 test('the Lexus brings its own cabin, and its screens stay readable with the wheel on the left', () => {
   const car = files.find((c) => c.name.startsWith('Lexus')), b = buildFor(car), c = make(b, car, 1), ids = new Set(c.kit.parts.map((q) => q.id))
   for (const id of ['dash', 'screens', 'gauges', 'console', 'steering-wheel', 'pedals', 'seat-r', 'seat-l', 'seat-rear', 'extra-carpet', 'extra-boot-trim', 'extra-roof-lining', 'extra-pillar-trim']) assert.ok(ids.has(id), id)

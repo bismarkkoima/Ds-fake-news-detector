@@ -250,7 +250,10 @@ export function skinParts(s: Cabin, body: Shell, N: (n: number) => number, keep:
     // other bumpers swap the bars in the openings for a wide woven grid or a bare intercooler core
     const t: SkinPanel = own.k === 'mesh' && grid ? (grid === 'mesh' ? { ...own, pat: 'diamond', s: 0.05, w: 0.005, m: 'trim' } : { ...own, pat: 'fins', s: 0.017, w: 0.008, lift: own.lift - 0.012, m: 'steel' }) : own
     const { g, twin } = skinPanel(body, t, N), [name, sys, info, ex] = NAMES[t.p] ?? [t.p, /console|carpet|boot|lining|trim/i.test(t.p) ? 'interior' : 'body', 'A panel that belongs to this car.', [0, 0.3, 0]], over = swap && CABIN.includes(t.p)
-    if (TWIN.has(t.p)) for (const [q, w, k] of [[1, 'Right', 'r'], [-1, 'Left', 'l']] as const) put(`${t.p}-${k}`, `${w} ${name}`, sys, info, [ex[0], ex[1], ex[2] * q], q > 0 ? g.clone() : mirrorZ(g), t.m)
+    if (TWIN.has(t.p) && t.one) { // on one side only; with `mid` it belongs to the driver or the passenger and changes sides with the steering wheel
+      const own = swap && t.mid !== undefined ? g.translate(0, 0, -2 * t.mid) : g; own.computeBoundingBox(); const q = own.boundingBox!.min.z + own.boundingBox!.max.z > 0 ? 1 : -1
+      put(`${t.p}-${q > 0 ? 'r' : 'l'}`, `${q > 0 ? 'Right' : 'Left'} ${name}`, sys, info, [ex[0], ex[1], ex[2] * q], own, t.m)
+    } else if (TWIN.has(t.p)) for (const [q, w, k] of [[1, 'Right', 'r'], [-1, 'Left', 'l']] as const) put(`${t.p}-${k}`, `${w} ${name}`, sys, info, [ex[0], ex[1], ex[2] * q], q > 0 ? g.clone() : mirrorZ(g), t.m)
     else put(NAMES[t.p] ? t.p : 'extra-' + t.p.toLowerCase().replace(/[^a-z0-9]+/g, '-'), name, sys, info, over ? [ex[0], ex[1], -ex[2]] : ex, twin && !t.one ? pair(g) : over ? (t.p === 'pedals' ? g.translate(0, 0, own.r[0][0][2] > 0 ? -PEDALS : PEDALS) : t.mid !== undefined ? g.translate(0, 0, -2 * t.mid) : mirrorZ(g)) : g, t.m)
   }
   return [...out.values()]

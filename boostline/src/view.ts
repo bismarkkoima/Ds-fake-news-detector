@@ -8,7 +8,7 @@ import { Backdrop, Stage } from './stage'
 export type Shade = 'paint' | 'mesh' | 'wire' | 'xray'
 interface Def { color: number; metal: number; rough: number; coat?: number; alpha?: number; glow?: number }
 /** Surface effects drawn in the shader. */
-const KIND = { none: 0, carbon: 1, metallic: 2, pearl: 3, tyre: 4 }
+const KIND = { none: 0, carbon: 1, metallic: 2, pearl: 3, tyre: 4, wood: 5, perf: 6 }
 const FINISH: Record<string, { metal: number; rough: number; coat: number; kind: number }> = {
   gloss: { metal: 0.0, rough: 0.42, coat: 1, kind: 0 }, metallic: { metal: 0.45, rough: 0.36, coat: 1, kind: 2 }, pearl: { metal: 0.06, rough: 0.34, coat: 1, kind: 3 },
   satin: { metal: 0.35, rough: 0.42, coat: 0, kind: 0 }, matte: { metal: 0.05, rough: 0.78, coat: 0, kind: 0 }, chrome: { metal: 1, rough: 0.07, coat: 0, kind: 0 },
@@ -28,6 +28,7 @@ const DEF: Record<Mat, Def> = {
   carbon: { color: 0x17181a, metal: 0.25, rough: 0.4, coat: 1 }, clear: { color: 0xffffff, metal: 0, rough: 0.03, alpha: 0.13 }, caliper: { color: 0xc41a20, metal: 0.2, rough: 0.38, coat: 0.7 },
   leather: { color: 0x202227, metal: 0, rough: 0.55 }, seam: { color: 0x202227, metal: 0, rough: 0.7 }, badge: { color: 0xffffff, metal: 0.9, rough: 0.25, alpha: 1 },
   bronze: { color: 0xb08f6e, metal: 0.85, rough: 0.36 }, green: { color: 0x7fb069, metal: 0, rough: 0.5 }, silver: { color: 0xb4b8bb, metal: 0.3, rough: 0.42 }, linen: { color: 0xa9aaa6, metal: 0, rough: 0.95, glow: 0.16 },
+  perf: { color: 0x202227, metal: 0, rough: 0.6 }, wood: { color: 0x3f2c22, metal: 0, rough: 0.38 }, sand: { color: 0xb39d76, metal: 0, rough: 0.95, glow: 0.16 },
   accent: { color: 0xc41a20, metal: 0, rough: 0.9 }, plate: { color: 0xffffff, metal: 0, rough: 0.45 },
 }
 export interface Edit { p?: number[]; r?: number[]; s?: number; color?: string; hidden?: boolean; d?: Bend[] }
@@ -182,8 +183,8 @@ export class View {
     if (m) return m
     const d = DEF[key], c = this.colors
     const fin = key === 'paint' ? FINISH[this.options.finish] ?? FINISH.metallic : null, coat = fin ? fin.coat : d.coat
-    const kind = fin ? fin.kind : key === 'carbon' ? KIND.carbon : key === 'rubber' ? KIND.tyre : 0
-    const col = new THREE.Color(e?.color ?? (key === 'paint' ? c.paint : key === 'paint2' ? c.paint2 : key === 'rim' ? c.rim : key === 'custom' ? c.cover : key === 'caliper' ? c.caliper : key === 'accent' ? c.accent : key === 'leather' || key === 'seam' ? c.leather : d.color))
+    const kind = fin ? fin.kind : key === 'carbon' ? KIND.carbon : key === 'rubber' ? KIND.tyre : key === 'wood' ? KIND.wood : key === 'perf' ? KIND.perf : 0
+    const col = new THREE.Color(e?.color ?? (key === 'paint' ? c.paint : key === 'paint2' ? c.paint2 : key === 'rim' ? c.rim : key === 'custom' ? c.cover : key === 'caliper' ? c.caliper : key === 'accent' ? c.accent : key === 'leather' || key === 'seam' || key === 'perf' ? c.leather : d.color))
     if (key === 'seam') col.multiplyScalar(0.45) // stitching: the seats' own colour, in shade
     if (this.options.smoke && (key === 'redlens' || key === 'amber')) col.multiplyScalar(0.35)
     m = coat ? new THREE.MeshPhysicalMaterial({ clearcoat: coat, clearcoatRoughness: 0.03 }) : (new THREE.MeshStandardMaterial() as THREE.MeshPhysicalMaterial)
@@ -213,6 +214,8 @@ if(uFillAmt>.5&&uFillAmt<1.5) diffuseColor.rgb=uFill;
           else if(uKind>.5&&uKind<1.5){ vec3 n=abs(vONrm); vec2 q=(n.y>.6?vObj.xz:n.x>.6?vObj.zy:vObj.xy)/.0055; vec2 c=floor(q); float t=mod(c.x+c.y,4.); float a=t<2.?1.:0.; vec2 f=fract(q); float r=a>.5?f.y:f.x; float w=(a>.5?.085:.02)*(.55+.9*sin(r*3.1416)); float far=smoothstep(.35,1.1,max(fwidth(q.x),fwidth(q.y))); diffuseColor.rgb=vec3(mix(w,.05,far)); }
           else if(uKind>1.5&&uKind<2.5){ vec3 g=vObj*700.; float far=smoothstep(.5,2.,length(fwidth(g))); diffuseColor.rgb*=mix(.78+.5*hash3(floor(g)),1.,far); }
           else if(uKind>2.5&&uKind<3.5){ float k=1.-abs(dot(normalize(vNormal),normalize(vViewPosition))); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.brg*.55+diffuseColor.rgb*.45,smoothstep(.25,.95,k)); }
+          else if(uKind>5.5){ vec2 p=abs(vONrm.y)>.72?vObj.xz:vObj.yz, c=vec2(.0068,.0078), q=p/c; float w=max(length(vec2(dFdx(p.x),dFdy(p.x))),length(vec2(dFdx(p.y),dFdy(p.y))))/.0014; q.y+=.5*mod(floor(q.x),2.); float r=length((fract(q)-.5)*c)/.0014, e=clamp(w*.7,.15,1.); diffuseColor.rgb*=1.-.8*mix(1.-smoothstep(1.-e,1.+e,r),.116,smoothstep(1.1,2.8,w)); }
+          else if(uKind>4.5){ float a=vObj.z*.9+vObj.y*.45; vec2 q=vec2(a*380.+sin(vObj.x*12.+a*34.)*1.5,vObj.x*8.),i=floor(q),f=fract(q); f=f*f*(3.-2.*f); float n=mix(mix(hash3(vec3(i,1.)),hash3(vec3(i+vec2(1.,0.),1.)),f.x),mix(hash3(vec3(i+vec2(0.,1.),1.)),hash3(vec3(i+1.,1.)),f.x),f.y); float h=hash3(vec3(floor(a*1500.),floor(vObj.x*26.),2.)); float far=smoothstep(.35,1.3,fwidth(q.x)); diffuseColor.rgb*=mix((.30+1.15*n*n+.2*n)*mix(.86+.28*h,1.,smoothstep(.3,1.,fwidth(a*1500.))),.72,far); }
           else if(uKind>3.5){ float r=length(vObj.xy); if(r>.27&&abs(vObj.z)<.1){ float a=atan(vObj.y,vObj.x)*36./3.14159; float b=fract(a+abs(vObj.z)*9.); float far=smoothstep(.3,1.,fwidth(a)); diffuseColor.rgb*=mix(b<.13?.25:1.,.9,far); } }`)
         .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>
           if(uFillAmt>.5&&uFillAmt<1.5){ metalnessFactor=0.; roughnessFactor=.75; }

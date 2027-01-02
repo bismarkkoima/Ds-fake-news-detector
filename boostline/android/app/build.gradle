@@ -11,8 +11,8 @@ android {
         applicationId 'com.bismarkkoima.boostline'
         minSdk 29
         targetSdk 36
-        versionCode 8
-        versionName '1.7'
+        versionCode 9
+        versionName '1.8'
     }
     // The web build is the app's one asset: run `npm run build` in the parent folder first.
     sourceSets { main { assets.srcDirs = [layout.buildDirectory.dir('web').get().asFile] } }

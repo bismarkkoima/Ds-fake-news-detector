@@ -37,7 +37,8 @@ chips. HEIF is written by an encoder that comes with the app, see [`vendor/heif`
 
 A car is a small `.json` file, separate from the app. All car models are in the folder [`car-models`](../car-models) at the top of this repository: `Lexus-LX-2025.json`,
 `Range-Rover-Sport-2026.json`, `VW-Arteon-R-Line-2018.json` (needs app 1.4), `BMW-X6-xDrive35d-2026.json` (needs app 1.5),
-`Lamborghini-Urus-2021.json` (needs app 1.6), `Toyota-Crown-2026.json` and `Toyota-RAV4-2026.json` (need app 1.7). Press **Load a car file** on the
+`Lamborghini-Urus-2021.json` (needs app 1.6), `Toyota-Crown-2026.json` and `Toyota-RAV4-2026.json` (need app 1.7),
+`Toyota-Land-Cruiser-300.json` (needs app 1.8). Press **Load a car file** on the
 Car screen to add it to the car list. **Edit body shape** puts a side photo behind the car's outline so you can drag the lines to match;
 save the result as a new car file on the Files screen. `src/shape.ts` documents every field.
 
@@ -86,6 +87,14 @@ and can be switched back. The RAV4 came out 8 cm longer in the photos than Toyot
 it. Both run Toyota's 2.5-litre hybrid. The app has no electric motors, so it drives them on the petrol engine alone: about 180 hp, where Toyota gives 236 hp for the
 RAV4's whole system ([source](https://pressroom.toyota.com/the-next-adventure-begins-2026-rav4-arrives-this-winter/)). The underside, the boot floor and whatever the photos do not show
 are guesses.
+
+The Toyota Land Cruiser 300 (ZX, right-hand drive, seven seats) is made the same way, from Toyota's
+[launch photos](https://global.toyota/en/album/images/35758437/) and the pages of [toyota.jp](https://toyota.jp/landcruiser300/), outside and inside: three rows of
+seats, walnut, perforated leather, the boot and its own 20-inch wheels. It has Toyota's listed length (4.985 m) and width (1.98 m). Its roof is about 5 cm
+lower than the listed 1.925 m, because the car stands that much lower in the photos. It runs the 3.5-litre twin-turbo petrol V6, tuned to about the listed
+415 PS and 650 Nm; the app counts stronger engine internals as fitted, because its standard ones would not hold that torque. The engine bay, the underside and
+the rear of the third row are partly guesses. Walnut, perforated leather and the beige trim (`wood`, `perf` and `sand`) came with app 1.8, and so did `deck`, the
+height of the boot floor, which keeps springs, wires and the floor pan below it. Older apps leave those pieces out.
 
 ## Build
 

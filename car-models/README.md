@@ -11,6 +11,7 @@ Every car for the [Boostline](../boostline) app lives here, one file per car. Th
 | Lamborghini Urus 2021 | `Lamborghini-Urus-2021.json` | 1.6 |
 | Toyota Crown Limited 2026 | `Toyota-Crown-2026.json` | 1.7 |
 | Toyota RAV4 Limited 2026 | `Toyota-RAV4-2026.json` | 1.7 |
+| Toyota Land Cruiser 300 ZX | `Toyota-Land-Cruiser-300.json` | 1.8 |
 
 ## Use a car
 

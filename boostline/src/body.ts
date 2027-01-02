@@ -755,6 +755,6 @@ export function buildBody(kit: Kit, spec: BodySpec, hi: number, car: CarShape = 
     [[pair(rail), at(box(0.06, 0.09, 0.96), 1.98, 0.4, 0), at(box(0.06, 0.09, 1.1), -2.06, 0.42, 0)], 'steel'],
     [[at(box(1.75, 0.012, 0.62), -0.18, 0.2, 0.48), at(box(1.75, 0.012, 0.62), -0.18, 0.2, -0.48), at(box(1.6, 0.012, 0.36, 0.005), -0.1, 0.33, 0), at(box(1.6, 0.13, 0.012), -0.1, 0.265, 0.18), at(box(1.6, 0.13, 0.012), -0.1, 0.265, -0.18),
       at(box(0.012, 0.52, 1.3), 0.73, 0.55, 0), at(box(0.85, 0.012, 1.0), -1.63, 0.52, 0), at(box(0.45, 0.012, 0.9), -1.1, 0.45, 0, 0, 0, -0.32)], 'black'])
-  for (const m of floor.meshes) fit.warp(m.geometry)
+  for (const m of floor.meshes) { fit.warp(m.geometry); fit.under(m.geometry) }
   return { cowl }
 }
